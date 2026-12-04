@@ -34,24 +34,26 @@ flowchart TD
     N10b --> N11
     N11 --> N12[N12 recommend]
     N12 -->|PROPOSE_PATCH| N13[N13 patch_proposal]
-    N12 -->|no patch| N18
-    N13 -->|diff| N14[N14 approval_gate]
-    N13 -->|no diff| N18
-    N14 -->|approved| N15[N15 apply_patch]
-    N14 -->|rejected| N18
-    N15 -->|applied| N16[N16 verify]
-    N15 -->|not applied| N18
-    N16 -->|retry| N17[N17 retry_prepare]
-    N16 -->|done| N18
-    N17 --> N13
-    N12b --> N18
-    N18 --> END([END])
+    N12 -->|no patch| N19
+    N13 -->|diff| N14[N14 apply_patch]
+    N13 -->|no diff| N19
+    N14 -->|applied| N15[N15 verify]
+    N14 -->|not applied| N19
+    N15 -->|retry| N18[N18 retry_prepare]
+    N15 -->|PASS / INCONCLUSIVE| N16[N16 approval_gate]
+    N15 -->|budget exhausted| N19
+    N16 -->|approved + PASS| N17[N17 promote_patch]
+    N16 -->|rejected / inconclusive| N19
+    N17 --> N19
+    N18 --> N13
+    N12b --> N19
+    N19 --> END([END])
 ```
 
-The only topology change is the sixth parallel diagnostic, `analyze_logs`.
-`route_incident` already fans out to every diagnostic and joins the set; adding
-one member to `DIAGNOSTIC_NODES` and the router list preserves the existing five
-edges and the single join into `investigation_debate`.
+The sixth parallel diagnostic, `analyze_logs`, fans out with the other five and
+joins once into `investigation_debate`. Phase 2 also inserts the isolated apply,
+verification, approval, and promotion stages in that order; the log intelligence
+branch itself remains additive.
 
 ### Node inventory
 
@@ -71,12 +73,13 @@ edges and the single join into `investigation_debate`.
 | N11 | `investigation_debate` | three specialists, critique/response, consensus, experiment, Toolforge | enrichment only |
 | N12 | `recommend` | repair decision and rationale | unchanged |
 | N12b | `human_review` | routed human hand-off | unchanged |
-| N13 | `patch_proposal` | existing-file patch authoring | validation fields added |
-| N14 | `approval_gate` | human approval interrupt | unchanged |
-| N15 | `apply_patch` | isolated worktree application | check + recount repair |
-| N16 | `verify` | four deterministic gates | warm-up and repeated trials |
-| N17 | `retry_prepare` | bounded repair context | unchanged category logic |
-| N18 | `final_report` | JSON and Markdown report | log/history sections, verified-fix write-back |
+| N13 | `patch_proposal` | existing-file patch authoring | durable `CANDIDATE_CREATED` lifecycle + repo snapshot |
+| N14 | `apply_patch` | isolated worktree application | strict check + one recount repair |
+| N15 | `verify` | four deterministic gates | warm-up and repeated trials |
+| N16 | `approval_gate` | human approval after verification | candidate identity, verification summary, promotable flag |
+| N17 | `promote_patch` | revalidate and promote to the original repo | **new** backup, hash confirmation, rollback |
+| N18 | `retry_prepare` | bounded repair context | unchanged category logic |
+| N19 | `final_report` | JSON and Markdown report | log/history sections, lifecycle/promotion, verified-fix write-back |
 
 ### Debate subgraph (N11)
 
@@ -485,7 +488,7 @@ in this repository.
 | Item | Status | Reason |
 |---|---|---|
 | SIE fine-tuning / custom model training | not delivered | explicitly out of scope; improvement is prompts, schemas, retrieval and evaluation |
-| Training-script generation | not delivered | the allowed path remains diagnose → recommend → patch → approve → apply → verify |
+| Training-script generation | not delivered | the allowed path remains diagnose → recommend → patch → apply to copy → verify → approve → promote |
 | Log/history MCP tools | descoped | run-owned, redacted input; a second path-policy surface with no consumer |
 | Object-store, syslog or streaming log ingestion | not delivered | current contract is a bounded local directory |
 | Approximate-nearest-neighbour vector store | not delivered | exact scans over the demo corpus are sufficient; SQLite is the persistence boundary |

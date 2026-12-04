@@ -25,6 +25,14 @@ from app.reporting.markdown import render_markdown
 
 
 def _run_status(state: WarpTraceState) -> str:
+    verification = state.get("verification_result") or {}
+    if verification.get("status") == "INCONCLUSIVE":
+        return "inconclusive"
+    lifecycle = state.get("patch_lifecycle_state")
+    if lifecycle == "PROMOTED":
+        return "completed"
+    if lifecycle == "PROMOTION_FAILED":
+        return "promotion_failed"
     if state.get("approval_status") == "REJECTED":
         return "rejected"
     if state.get("repair_decision") == "NEEDS_HUMAN":
@@ -32,7 +40,7 @@ def _run_status(state: WarpTraceState) -> str:
     verification = state.get("verification_result") or {}
     status = verification.get("status")
     if status == "PASS":
-        return "completed"
+        return "completed" if state.get("promoted_to_repo") else "verification_passed"
     if status == "INCONCLUSIVE":
         return "inconclusive"
     if status == "REJECT":
@@ -57,7 +65,11 @@ def _current_metrics(state: WarpTraceState) -> dict[str, Any]:
 
 def _record_verified_fix(ctx: RunContext, state: WarpTraceState) -> dict[str, Any] | None:
     verification = state.get("verification_result") or {}
-    if verification.get("status") != "PASS" or not state.get("applied_patch_ref"):
+    if (
+        verification.get("status") != "PASS"
+        or not state.get("applied_patch_ref")
+        or not state.get("promoted_to_repo")
+    ):
         return None
 
     plan = state.get("consensus_plan") or {}
@@ -234,13 +246,17 @@ def final_report(state: WarpTraceState, runtime: Runtime[RunContext]) -> dict[st
             "changed_existing_files": patch.get("changed_existing_files", []),
             "rationale": state.get("patch_rationale"),
             "diff": patch.get("diff", ""),
+            "candidate_sha256": state.get("candidate_sha256"),
             "applied": bool(state.get("applied_patch_ref")),
             "worktree": state.get("worktree_id"),
             "diff_artifact": state.get("applied_patch_ref"),
             "approval": state.get("approval_status"),
+            "lifecycle_state": state.get("patch_lifecycle_state"),
+            "promoted": bool(state.get("promoted_to_repo")),
+            "promotion": state.get("promotion_result")
+            or {"status": "not_attempted"},
             "validation": state.get("patch_validation", {}),
             "promoted_to_repo": bool(state.get("promoted_to_repo")),
-            "promotion": state.get("promotion_result", {}),
         },
         "profiling": {
             "current_profile_id": state.get("current_profile_id"),

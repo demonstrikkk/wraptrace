@@ -190,6 +190,10 @@ class MCPToolAccess:
             raise MCPToolError(f"MCP tool {name!r} was not discovered or is not allowlisted")
         return _args_model(self._tools[name])
 
+    def close(self) -> None:
+        """Release discovered tool state; sessions themselves are per call."""
+        self._tools.clear()
+
     async def _list_async(self) -> list[MCPTool]:
         params = StdioServerParameters(
             command=self._command[0],

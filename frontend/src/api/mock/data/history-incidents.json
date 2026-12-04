@@ -1,0 +1,60 @@
+[
+  {
+    "incident_id": "HIST-001",
+    "title": "Throughput collapse after dataloader workers were disabled",
+    "summary": "A 2x throughput regression followed a config change that set num_workers to 0 while raising batch_size.",
+    "root_cause": "The loader serialised batch preparation, starving the GPU.",
+    "fix": "Restore num_workers to at least 4 and re-benchmark.",
+    "fix_verified": true,
+    "tags": [
+      "throughput",
+      "dataloader",
+      "num_workers"
+    ],
+    "metrics": {
+      "samples_per_second": 2601.4,
+      "dataloader_wait_ms": 174.0,
+      "val_accuracy": 0.58,
+      "val_loss": 1.84,
+      "batch_size": 512,
+      "num_workers": 0
+    }
+  },
+  {
+    "incident_id": "HIST-002",
+    "title": "CUDA OOM after doubling batch size",
+    "summary": "Peak memory rose above the device limit immediately after batch_size was doubled.",
+    "root_cause": "Activation memory scaled with batch size without gradient accumulation.",
+    "fix": "Halve the micro-batch and accumulate gradients.",
+    "fix_verified": true,
+    "tags": [
+      "oom",
+      "memory",
+      "batch_size"
+    ],
+    "metrics": {
+      "peak_vram_mb": 81234.0,
+      "batch_size": 1024,
+      "num_workers": 4
+    }
+  },
+  {
+    "incident_id": "HIST-003",
+    "title": "NaN loss after switching to fp16",
+    "summary": "Loss became non-finite within 30 steps of enabling fp16 without loss scaling.",
+    "root_cause": "Gradient underflow in fp16.",
+    "fix": "Enable dynamic loss scaling or use bf16.",
+    "fix_verified": true,
+    "tags": [
+      "nan",
+      "instability",
+      "precision"
+    ],
+    "metrics": {
+      "samples_per_second": 5400.0,
+      "val_accuracy": 0.57,
+      "batch_size": 256,
+      "num_workers": 4
+    }
+  }
+]

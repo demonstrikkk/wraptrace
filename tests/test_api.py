@@ -77,6 +77,43 @@ def test_demo_incident_is_served(settings_factory, tmp_path: Path) -> None:
     assert response.json()["incident_id"] == "WT-001"
 
 
+def test_catalog_and_orchestrator_endpoints(settings_factory, tmp_path: Path) -> None:
+    repo, _, _ = make_fixture_repo(tmp_path / "repo")
+    client = _client(settings_factory, tmp_path, repo)
+
+    tools = client.get("/api/tools")
+    assert tools.status_code == 200
+    names = {tool["name"] for tool in tools.json()["tools"]}
+    assert {"inspect_existing_script", "collect_gpu_telemetry", "inspect_training_metrics"} <= names
+    assert all(tool["group"] for tool in tools.json()["tools"])
+
+    orchestrators = client.get("/api/orchestrators").json()
+    by_id = {item["id"]: item for item in orchestrators["orchestrators"]}
+    assert by_id["investigation"]["entrypoint"] is True
+    assert by_id["debate"]["entrypoint"] is False
+    assert by_id["toolforge"]["kind"] == "subgraph"
+
+    incidents = client.get("/api/incidents")
+    assert incidents.status_code == 200
+    assert any(item["incident_id"] == "WT-001" for item in incidents.json()["incidents"])
+    assert client.get("/api/incidents/WT-001").json()["incident_id"] == "WT-001"
+    assert client.get("/api/incidents/NOPE").status_code == 404
+
+    history = client.get("/api/history/incidents")
+    assert history.status_code == 200
+    assert history.json()["total"] >= 1
+    assert client.get("/api/history").status_code == 200
+    assert client.get("/api/patches").json()["total"] == 0
+    assert client.get("/api/verifications").json()["total"] == 0
+
+    nested = client.post(
+        "/api/runs",
+        json={**incident_payload(), "repo_root": str(repo), "orchestrator": "debate"},
+    )
+    assert nested.status_code == 400
+    assert "nested" in nested.json()["detail"]
+
+
 def test_unknown_run_is_404(settings_factory, tmp_path: Path) -> None:
     repo, _, _ = make_fixture_repo(tmp_path / "repo")
     client = _client(settings_factory, tmp_path, repo)
@@ -125,6 +162,8 @@ def test_run_pauses_for_approval_then_completes(settings_factory, tmp_path: Path
     assert paused["status"] == "awaiting_approval", paused
     assert "num_workers" in paused["approval_request"]["diff"]
     assert paused["approval_request"]["changed_existing_files"] == ["configs/train.yaml"]
+    assert paused["approval_request"]["promotable"] is False
+    assert paused["lifecycle"]["state"] == "AWAITING_APPROVAL"
 
     approved = client.post(
         "/api/runs/WT-001/approval",
@@ -140,6 +179,8 @@ def test_run_pauses_for_approval_then_completes(settings_factory, tmp_path: Path
     assert report["verification"]["status"] == "INCONCLUSIVE"
     assert report["verification"]["blocked_by_fixture"] is True
     assert report["patch"]["approval"] == "APPROVED"
+    assert report["patch"]["promoted"] is False
+    assert report["patch"]["lifecycle_state"] == "APPROVED"
     assert (tmp_path / "artifacts" / "WT-001" / "report.json").is_file()
     assert (tmp_path / "artifacts" / "WT-001" / "session.json").is_file()
 
@@ -157,6 +198,33 @@ def test_run_pauses_for_approval_then_completes(settings_factory, tmp_path: Path
 
     listing = client.get("/api/runs").json()["runs"]
     assert any(run["run_id"] == "WT-001" for run in listing)
+    completed = client.get("/api/runs?status=completed&verdict=INCONCLUSIVE").json()
+    assert any(run["run_id"] == "WT-001" for run in completed["runs"])
+
+    patches = client.get("/api/patches").json()
+    assert patches["total"] >= 1
+    patch = client.get("/api/patches/WT-001").json()
+    assert patch["patch"]["applied"] is True
+    assert patch["patch"]["promoted"] is False
+    assert patch["approval_decision"]["approver"] == "test-operator"
+    assert patch["lifecycle"]["state"] == "APPROVED"
+    lifecycle = client.get("/api/patches/WT-001/lifecycle").json()
+    assert lifecycle["state"] == "APPROVED"
+    assert client.get("/api/patches/NOPE").status_code == 404
+    assert client.get("/api/patches/NOPE/lifecycle").status_code == 404
+
+    verification = client.get("/api/verifications/WT-001").json()
+    assert verification["verification"]["status"] == "INCONCLUSIVE"
+    assert client.get("/api/verifications/NOPE").status_code == 404
+
+    evidence = client.get("/api/runs/WT-001/evidence").json()
+    assert evidence["total"] > 0
+    assert client.get("/api/investigations/WT-001").json()["run_id"] == "WT-001"
+
+    archived = client.get("/api/runs/WT-001/events")
+    assert archived.status_code == 200
+    assert "event: hello" in archived.text
+    assert "event: done" in archived.text
 
     duplicate = client.post("/api/runs", json=payload)
     assert duplicate.status_code == 409

@@ -136,6 +136,8 @@ def register_training_tools(registry: ToolRegistry, deps: ToolDeps) -> None:
         fn=inspect_training_metrics,
         permission_level=1,
         agents=(ML_AGENT,),
+        group="training",
+        source="app/tools/training_tools.py",
     )
     registry.add(
         name="detect_nan_inf",
@@ -143,6 +145,8 @@ def register_training_tools(registry: ToolRegistry, deps: ToolDeps) -> None:
         fn=detect_nan_inf,
         permission_level=1,
         agents=(ML_AGENT,),
+        group="training",
+        source="app/tools/training_tools.py",
     )
     registry.add(
         name="inspect_validation_quality",
@@ -150,6 +154,8 @@ def register_training_tools(registry: ToolRegistry, deps: ToolDeps) -> None:
         fn=inspect_validation_quality,
         permission_level=1,
         agents=(ML_AGENT,),
+        group="training",
+        source="app/tools/training_tools.py",
     )
 
 

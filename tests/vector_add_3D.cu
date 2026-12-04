@@ -35,7 +35,7 @@ __global__ void vector_add_gpu_3d(float *a, float *b, float *c, int nx, int ny, 
     int j = blockIdx.y * blockDim.y + threadIdx.y;
     int k = blockIdx.z * blockDim.z + threadIdx.z;
     // 3 adds, 3 multiplies, 3 stores
-    
+
     if (i < nx && j < ny && k < nz) {
         int idx = i + j * nx + k * nx * ny;
         if (idx < nx * ny * nz) {

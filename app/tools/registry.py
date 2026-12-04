@@ -50,6 +50,8 @@ class ToolSpec:
     description: str
     fn: Callable[..., dict[str, Any]] = field(repr=False, default=None)  # type: ignore[assignment]
     origin: str = "builtin"
+    group: str = "other"
+    source: str = "app/tools/registry.py"
     artifact_path: str | None = None
     source_sha256: str | None = None
 
@@ -67,6 +69,8 @@ class ToolRegistry:
         permission_level: int,
         agents: tuple[str, ...],
         origin: str = "builtin",
+        group: str = "other",
+        source: str = "app/tools/registry.py",
         artifact_path: str | None = None,
         source_sha256: str | None = None,
         args_schema: type[BaseModel] | None = None,
@@ -89,6 +93,8 @@ class ToolRegistry:
             description=description,
             fn=fn,
             origin=origin,
+            group=group,
+            source=source,
             artifact_path=artifact_path,
             source_sha256=source_sha256,
         )
@@ -112,6 +118,8 @@ class ToolRegistry:
             permission_level=1,
             agents=agents,
             origin="toolforge",
+            group="generated",
+            source=artifact_path,
             artifact_path=artifact_path,
             source_sha256=source_sha256,
             args_schema=args_schema,
@@ -143,6 +151,8 @@ class ToolRegistry:
                 "permission_level": spec.permission_level,
                 "agents": list(spec.agents),
                 "origin": spec.origin,
+                "group": spec.group,
+                "source": spec.source,
                 "artifact_path": spec.artifact_path,
                 "source_sha256": spec.source_sha256,
             }

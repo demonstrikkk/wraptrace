@@ -11,6 +11,7 @@ Nodes receive this through LangGraph's ``Runtime`` argument.
 
 from __future__ import annotations
 
+import logging
 import threading
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -28,6 +29,8 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
     from app.tools.policy import PathPolicy
     from app.tools.registry import ToolRegistry
 
+logger = logging.getLogger(__name__)
+
 
 @dataclass
 class BudgetTracker:
@@ -39,34 +42,30 @@ class BudgetTracker:
 
     limits: dict[str, int] = field(default_factory=dict)
     used: dict[str, int] = field(default_factory=dict)
-    _lock: threading.RLock = field(default_factory=threading.RLock, init=False, repr=False)
 
     def consume(self, name: str, amount: int = 1) -> None:
-        with self._lock:
-            total = self.used.get(name, 0) + amount
-            self.used[name] = total
-            limit = self.limits.get(name)
-            if limit is not None and total > limit:
-                raise BudgetExhausted(name, limit)
+        total = self.used.get(name, 0) + amount
+        self.used[name] = total
+        limit = self.limits.get(name)
+        if limit is not None and total > limit:
+            raise BudgetExhausted(name, limit)
 
     def remaining(self, name: str) -> int | None:
-        with self._lock:
-            limit = self.limits.get(name)
-            if limit is None:
-                return None
-            return max(0, limit - self.used.get(name, 0))
+        limit = self.limits.get(name)
+        if limit is None:
+            return None
+        return max(0, limit - self.used.get(name, 0))
 
     def exhausted(self, name: str) -> bool:
         remaining = self.remaining(name)
         return remaining is not None and remaining <= 0
 
     def snapshot(self) -> dict[str, Any]:
-        with self._lock:
-            return {
-                "limits": dict(self.limits),
-                "used": dict(self.used),
-                "remaining": {name: self.remaining(name) for name in self.limits},
-            }
+        return {
+            "limits": dict(self.limits),
+            "used": dict(self.used),
+            "remaining": {name: self.remaining(name) for name in self.limits},
+        }
 
 
 @dataclass
@@ -91,13 +90,37 @@ class RunContext:
     manifest: dict[str, Any] = field(default_factory=dict)
     manifest_path: str | None = None
     mcp: Any = None
+    _event_lock: threading.RLock = field(default_factory=threading.RLock, repr=False)
+    _closed: bool = field(default=False, init=False, repr=False)
+
+    def close(self) -> None:
+        """Close application-owned providers once, without blocking on failures."""
+        if self._closed:
+            return
+        self._closed = True
+        for name, resource in (("mcp", self.mcp), ("sie", self.sie)):
+            close = getattr(resource, "close", None)
+            if not callable(close):
+                continue
+            try:
+                close()
+            except Exception:  # noqa: BLE001 - shutdown must finish for every resource
+                logger.warning("failed to close %s resource for run %s", name, self.run_id, exc_info=True)
 
     def emit(self, node: str, message: str, **payload: Any) -> None:
         """Record a human-readable progress event for the SSE stream and JSONL log."""
-        event = {"ts": utcnow(), "run_id": self.run_id, "node": node, "message": message, **payload}
-        self.emitted_events.append(event)
-        if self.event_log is not None:
-            self.event_log.append(event)
+        with self._event_lock:
+            event = {
+                "ts": utcnow(),
+                "run_id": self.run_id,
+                "node": node,
+                "message": message,
+                "seq": len(self.emitted_events),
+                **payload,
+            }
+            self.emitted_events.append(event)
+            if self.event_log is not None:
+                self.event_log.append(event)
 
     def metric(self, name: str, value: int = 1, **labels: Any) -> None:
         self.metrics.increment(name, value, **labels)

@@ -16,6 +16,7 @@ from types import SimpleNamespace
 import pytest
 
 from app.config.providers import LayerMode
+from app.evidence.patch_lifecycle import PatchLifecycleStore
 from app.graph.state import merge_by_incident
 from app.logs.extract import extract_group_facts
 from app.logs.fetch import fetch_log_directory, local_redactor, resolve_log_dir
@@ -28,6 +29,7 @@ from app.nodes.history import retrieve_history
 from app.nodes.logs import analyze_logs
 from app.reporting.markdown import render_markdown
 from app.runtime import RunRequest, build_context
+from app.tools.patch_ops import diff_sha256, repository_snapshot
 from app.verification.verifier import performance_gate
 from tests.helpers import FIXTURES, make_fixture_repo
 
@@ -214,6 +216,23 @@ def test_retrieve_history_returns_verified_fixes(settings_factory, tmp_path: Pat
     assert result["current_node"] == "retrieve_history"
 
 
+def test_empty_rerank_scores_do_not_change_retrieval_scores(tmp_path: Path) -> None:
+    index = HistoricalIndex(
+        tmp_path / "history.sqlite3",
+        FIXTURES / "history" / "incidents.json",
+        FIXTURES / "logs",
+    )
+    index.ensure_seeded()
+    query = "throughput dropped after num_workers was set to zero"
+
+    baseline = index.retrieve(query_text=query, limit=3)
+    unchanged = index.retrieve(query_text=query, limit=3, score=lambda q, items: [])
+
+    assert baseline
+    assert [item["score"] for item in unchanged] == [item["score"] for item in baseline]
+    assert all(item.get("rerank_score") is None for item in unchanged)
+
+
 def test_patch_recount_repairs_a_bad_hunk_header(settings_factory, tmp_path: Path) -> None:
     repo, _base, target = make_fixture_repo(tmp_path / "repo")
     ctx = _context(settings_factory, tmp_path, repo=repo)
@@ -230,8 +249,23 @@ def test_patch_recount_repairs_a_bad_hunk_header(settings_factory, tmp_path: Pat
         " pin_memory: false\n"
         " precision: fp32\n"
     )
+    digest = diff_sha256(diff)
+    snapshot = repository_snapshot(repo, ["configs/train.yaml"])
+    store = PatchLifecycleStore(ctx.settings.artifact_root / "patch_lifecycle.sqlite3")
+    store.start_candidate(
+        ctx.run_id,
+        candidate_id=f"{ctx.run_id}:{digest[:16]}",
+        candidate_sha256=digest,
+        details={
+            "changed_existing_files": ["configs/train.yaml"],
+            "repo_root": str(repo),
+            "repo_snapshot": snapshot,
+        },
+    )
     state = {
         "target_sha": target,
+        "candidate_sha256": digest,
+        "candidate_repo_snapshot": snapshot,
         "candidate_patch": {
             "diff": diff,
             "changed_existing_files": ["configs/train.yaml"],

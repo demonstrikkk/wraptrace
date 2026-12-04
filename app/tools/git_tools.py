@@ -125,6 +125,8 @@ def register_git_tools(registry: ToolRegistry, deps: ToolDeps) -> None:
         fn=inspect_existing_script,
         permission_level=1,
         agents=(CODE_AGENT,),
+        group="repository",
+        source="app/tools/git_tools.py",
     )
     registry.add(
         name="inspect_git_history",
@@ -132,6 +134,8 @@ def register_git_tools(registry: ToolRegistry, deps: ToolDeps) -> None:
         fn=inspect_git_history,
         permission_level=1,
         agents=(CODE_AGENT,),
+        group="repository",
+        source="app/tools/git_tools.py",
     )
     registry.add(
         name="get_git_diff",
@@ -139,4 +143,6 @@ def register_git_tools(registry: ToolRegistry, deps: ToolDeps) -> None:
         fn=get_git_diff,
         permission_level=1,
         agents=(CODE_AGENT,),
+        group="repository",
+        source="app/tools/git_tools.py",
     )

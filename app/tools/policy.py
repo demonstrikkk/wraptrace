@@ -111,6 +111,7 @@ class PatchPolicy:
     """
 
     _FILE_HEADER = re.compile(r"^(?:---|\+\+\+)\s+(?:a/|b/)?(.+?)(?:\t.*)?$")
+    _HUNK_HEADER = re.compile(r"^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@")
     _NEW_FILE = re.compile(r"^new file mode", re.MULTILINE)
     _DELETED_FILE = re.compile(r"^deleted file mode", re.MULTILINE)
     _RENAME = re.compile(r"^rename (?:from|to) ", re.MULTILINE)
@@ -129,7 +130,29 @@ class PatchPolicy:
             raise PolicyViolation("patch renames a file")
 
         touched: set[str] = set()
+        old_remaining = 0
+        new_remaining = 0
+        in_hunk = False
         for line in diff.splitlines():
+            hunk = self._HUNK_HEADER.match(line)
+            if hunk:
+                old_remaining = int(hunk.group(1) or 1)
+                new_remaining = int(hunk.group(2) or 1)
+                in_hunk = True
+                continue
+            if in_hunk and (old_remaining > 0 or new_remaining > 0):
+                marker = line[:1]
+                if marker == " ":
+                    old_remaining -= 1
+                    new_remaining -= 1
+                elif marker == "-":
+                    old_remaining -= 1
+                elif marker == "+":
+                    new_remaining -= 1
+                elif marker != "\\":
+                    in_hunk = False
+                continue
+            in_hunk = False
             match = self._FILE_HEADER.match(line)
             if not match:
                 continue

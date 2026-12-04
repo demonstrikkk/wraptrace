@@ -1,0 +1,3074 @@
+{
+  "run_id": "WT-001",
+  "run_mode": "fixture",
+  "layer_modes": {
+    "run_mode": "fixture",
+    "sie": "fixture",
+    "llm": "fixture",
+    "tools": "fixture"
+  },
+  "status": "inconclusive",
+  "incident": {
+    "text": "Training throughput dropped from about 5,500 samples/sec to 2,575 samples/sec after the latest configuration commit. GPU utilisation is around 35% and dataloader wait time rose to roughly 176 ms per step. Loss is still decreasing and there are no NaNs. The only change in the commit was batch_size 64 -> 512 and num_workers 4 -> 0.",
+    "repository": "C:\\Users\\iamya\\Desktop\\wraptrace\\fixtures\\repo",
+    "base_sha": "77bcfdf26dbd896f8fe18c2e7d731b55421b0a4f",
+    "target_sha": "2e3c0d3c991f382d35f8454e2b999d584c63d7ef",
+    "type": "THROUGHPUT_REGRESSION",
+    "severity": "HIGH",
+    "confidence": 0.94
+  },
+  "diagnosis": {
+    "consensus_status": "QUALIFIED_CONSENSUS",
+    "root_cause_hypothesis_id": "H-GPU-1",
+    "agreed_diagnosis": "Dataloader starvation: num_workers=0 serialises loading for 512-sample batches. Restoring num_workers=4 recovers 5,532 samples/s in the counterfactual.",
+    "rationale": "The counterfactual (weight 3), profiler trace (weight 3), benchmark (weight 3) and config diff (weight 2) all support the same cause.",
+    "dissent": [
+      "The counterfactual ran in a separate process; treat the exact speedup as indicative rather than production-certified.",
+      "The metrics show the learning rate was unchanged and loss is still decreasing.",
+      "learning_rate is unchanged in the diff."
+    ],
+    "missing_evidence": [],
+    "next_action": "PROPOSE_PATCH"
+  },
+  "hypotheses": [
+    {
+      "hypothesis_id": "H-GPU-1",
+      "agent_id": "gpu_specialist",
+      "claim": "The GPU is starved by the input pipeline: with num_workers=0 and batch_size=512, each step spends about 176 ms waiting on the loader while the GPU sits near 34% utilisation.",
+      "confidence": 0.88,
+      "supporting_observations": [
+        "gpu.telemetry",
+        "gpu.profile",
+        "repro.benchmark"
+      ],
+      "contradicting_observations": [],
+      "supporting_evidence_ids": [
+        "GPU-OBS-001",
+        "GPU-OBS-002",
+        "VERIFY-001",
+        "CODE-OBS-004"
+      ],
+      "contradicting_evidence_ids": [],
+      "proposed_experiments": [
+        "Re-run the same config with num_workers=4 and compare samples/sec."
+      ],
+      "status": "SUPPORTED"
+    },
+    {
+      "hypothesis_id": "H-GPU-2",
+      "agent_id": "gpu_specialist",
+      "claim": "The GPU itself is thermally or power limited.",
+      "confidence": 0.12,
+      "supporting_observations": [
+        "gpu.telemetry"
+      ],
+      "contradicting_observations": [
+        "gpu.profile"
+      ],
+      "supporting_evidence_ids": [],
+      "contradicting_evidence_ids": [],
+      "proposed_experiments": [],
+      "status": "UNRESOLVED"
+    },
+    {
+      "hypothesis_id": "H-ML-1",
+      "agent_id": "ml_specialist",
+      "claim": "Training dynamics are healthy: loss decreases, gradients are finite, and validation accuracy is unchanged, so this is not numerical instability.",
+      "confidence": 0.84,
+      "supporting_observations": [
+        "training.metrics",
+        "training.nan_scan",
+        "training.validation"
+      ],
+      "contradicting_observations": [],
+      "supporting_evidence_ids": [
+        "TRAIN-OBS-001",
+        "TRAIN-OBS-002",
+        "TRAIN-OBS-003"
+      ],
+      "contradicting_evidence_ids": [
+        "CODE-OBS-003"
+      ],
+      "proposed_experiments": [],
+      "status": "SUPPORTED"
+    },
+    {
+      "hypothesis_id": "H-ML-2",
+      "agent_id": "ml_specialist",
+      "claim": "A lower learning rate explains the throughput drop.",
+      "confidence": 0.08,
+      "supporting_observations": [],
+      "contradicting_observations": [
+        "training.metrics"
+      ],
+      "supporting_evidence_ids": [],
+      "contradicting_evidence_ids": [],
+      "proposed_experiments": [],
+      "status": "UNRESOLVED"
+    },
+    {
+      "hypothesis_id": "H-CODE-1",
+      "agent_id": "code_specialist",
+      "claim": "The regression is a configuration change: num_workers fell from 4 to 0 while batch_size rose from 64 to 512, removing prefetch parallelism exactly when each batch became eight times larger.",
+      "confidence": 0.9,
+      "supporting_observations": [
+        "code.diff",
+        "code.config",
+        "repro.benchmark"
+      ],
+      "contradicting_observations": [],
+      "supporting_evidence_ids": [
+        "CODE-OBS-004",
+        "CODE-OBS-003",
+        "VERIFY-001"
+      ],
+      "contradicting_evidence_ids": [],
+      "proposed_experiments": [
+        "Restore num_workers=4 without changing anything else and re-benchmark."
+      ],
+      "status": "SUPPORTED"
+    },
+    {
+      "hypothesis_id": "H-CODE-2",
+      "agent_id": "code_specialist",
+      "claim": "A source-code change in train.py caused the slowdown.",
+      "confidence": 0.1,
+      "supporting_observations": [
+        "code.git_history"
+      ],
+      "contradicting_observations": [
+        "code.diff"
+      ],
+      "supporting_evidence_ids": [],
+      "contradicting_evidence_ids": [],
+      "proposed_experiments": [],
+      "status": "UNRESOLVED"
+    },
+    {
+      "hypothesis_id": "H-GPU-1",
+      "agent_id": "gpu_specialist",
+      "claim": "The GPU is starved by the input pipeline: num_workers=0 serialises batch preparation for 512-sample batches, leaving the GPU idle for most of each step.",
+      "confidence": 0.9,
+      "supporting_observations": [
+        "gpu.telemetry",
+        "gpu.profile",
+        "repro.benchmark",
+        "code.diff"
+      ],
+      "contradicting_observations": [],
+      "supporting_evidence_ids": [
+        "GPU-OBS-001",
+        "GPU-OBS-002",
+        "VERIFY-001",
+        "CODE-OBS-004"
+      ],
+      "contradicting_evidence_ids": [],
+      "proposed_experiments": [
+        "Run the same config with num_workers=4 and compare samples/sec."
+      ],
+      "status": "SUPPORTED"
+    },
+    {
+      "hypothesis_id": "H-ML-1",
+      "agent_id": "ml_specialist",
+      "claim": "Training dynamics remain healthy; the regression is confined to throughput and is not an instability.",
+      "confidence": 0.86,
+      "supporting_observations": [
+        "training.metrics",
+        "training.nan_scan",
+        "training.validation"
+      ],
+      "contradicting_observations": [
+        "code.config"
+      ],
+      "supporting_evidence_ids": [
+        "TRAIN-OBS-001",
+        "TRAIN-OBS-002",
+        "TRAIN-OBS-003"
+      ],
+      "contradicting_evidence_ids": [
+        "CODE-OBS-003"
+      ],
+      "proposed_experiments": [],
+      "status": "SUPPORTED"
+    },
+    {
+      "hypothesis_id": "H-CODE-1",
+      "agent_id": "code_specialist",
+      "claim": "The regression is a configuration change: num_workers 4 -> 0 and batch_size 64 -> 512. The source file itself is unchanged.",
+      "confidence": 0.92,
+      "supporting_observations": [
+        "code.diff",
+        "code.config",
+        "repro.benchmark"
+      ],
+      "contradicting_observations": [],
+      "supporting_evidence_ids": [
+        "CODE-OBS-004",
+        "CODE-OBS-003",
+        "VERIFY-001"
+      ],
+      "contradicting_evidence_ids": [],
+      "proposed_experiments": [
+        "Restore num_workers=4 and re-benchmark."
+      ],
+      "status": "SUPPORTED"
+    }
+  ],
+  "experiments": [
+    {
+      "experiment": "benchmark_config_override",
+      "overrides": {
+        "num_workers": 4
+      },
+      "status": "ok",
+      "metrics": {
+        "steps": 20,
+        "samples_per_second": 8820.19,
+        "median_step_time_ms": 58.049,
+        "dataloader_wait_ms": 35.2,
+        "compute_ms": 22.944,
+        "loss": [
+          2.56138,
+          2.51825,
+          2.47541,
+          2.44067,
+          2.40621,
+          2.36819,
+          2.33776,
+          2.29713,
+          2.259,
+          2.23483,
+          2.20744,
+          2.16889,
+          2.14322,
+          2.116,
+          2.09332,
+          2.06655,
+          2.04324,
+          2.00802,
+          1.97395,
+          1.95067
+        ],
+        "grad_norm": [
+          1.05906,
+          1.02975,
+          0.99846,
+          0.99062,
+          0.98211,
+          1.02156,
+          1.01378,
+          0.96355,
+          0.95609,
+          0.9643,
+          0.9545,
+          0.92659,
+          0.92605,
+          0.9185,
+          0.90879,
+          0.9406,
+          0.94114,
+          0.92228,
+          0.87399,
+          0.90107
+        ],
+        "val_loss": 1.84462,
+        "val_accuracy": 0.58,
+        "config": {
+          "batch_size": 512,
+          "num_workers": 4,
+          "hidden_dim": 256,
+          "learning_rate": 0.0003,
+          "pin_memory": false,
+          "precision": "fp32"
+        }
+      },
+      "evidence_id": "VERIFY-003",
+      "source_mode": "fixture",
+      "artifact_path": "WT-001/experiment_num_workers_4.json",
+      "config_path": null,
+      "command": null,
+      "exit_code": 0,
+      "elapsed_s": 0.04
+    }
+  ],
+  "log_intelligence": {
+    "provided": true,
+    "files": [
+      {
+        "path": "logs/WT-001/dataloader.log",
+        "source": "current",
+        "run_id": "WT-001",
+        "size_bytes": 459,
+        "line_count": 7,
+        "sha256": "c069280aedfa17c834ffb0759fc8bbf1de06885ccfa4388c16ffba024f89f39f",
+        "truncated": false,
+        "redactions": 0,
+        "artifact_path": "WT-001/logs/1eba1224-dataloader.log",
+        "error": null
+      },
+      {
+        "path": "logs/WT-001/train.log",
+        "source": "current",
+        "run_id": "WT-001",
+        "size_bytes": 1483,
+        "line_count": 17,
+        "sha256": "0478d1971ff6948a6d9f93ab2599c25788e90a71e98fc21f4118a13e566626ed",
+        "truncated": false,
+        "redactions": 0,
+        "artifact_path": "WT-001/logs/b4ff7251-train.log",
+        "error": null
+      }
+    ],
+    "burst_metadata": {
+      "burst_count": 2,
+      "line_count": 24,
+      "max_lines": 200,
+      "max_gap_s": 5.0,
+      "max_bursts": 200,
+      "truncated": false,
+      "files": [
+        "logs/WT-001/dataloader.log",
+        "logs/WT-001/train.log"
+      ]
+    },
+    "group_statistics": {
+      "line_count": 24,
+      "group_count": 13,
+      "unique_templates": 13,
+      "max_groups": 500,
+      "truncated": false,
+      "files": [
+        "logs/WT-001/dataloader.log",
+        "logs/WT-001/train.log"
+      ],
+      "levels": {
+        "WARN": 12,
+        "INFO": 12
+      },
+      "coverage_ratio": 1.0,
+      "top_groups": [
+        {
+          "group_id": "LG-807eb45886",
+          "count": 5,
+          "template": "dataloader wait <NUM> ms exceeded compute time <NUM> ms"
+        },
+        {
+          "group_id": "LG-b1a8575761",
+          "count": 5,
+          "template": "step <NUM> loss=<NUM> grad_norm=<NUM> step_ms=<NUM> loader_wait_ms=<NUM>"
+        },
+        {
+          "group_id": "LG-18adedc52f",
+          "count": 4,
+          "template": "batch fetch blocked worker=<NUM> wait_ms=<NUM>"
+        },
+        {
+          "group_id": "LG-0a819a5548",
+          "count": 1,
+          "template": "pin_memory is disabled; host to device copies may block"
+        },
+        {
+          "group_id": "LG-1d1896be0a",
+          "count": 1,
+          "template": "loader shutdown complete"
+        }
+      ],
+      "provided": true,
+      "novel_group_count": 6,
+      "recurring_group_count": 7,
+      "novel_lines": 9,
+      "recurring_lines": 15,
+      "historical_index_available": true,
+      "historical_incidents_with_matching_templates": 3
+    },
+    "groups": [
+      {
+        "group_id": "LG-807eb45886",
+        "template_hash": "807eb458860a365a",
+        "template": "dataloader wait <NUM> ms exceeded compute time <NUM> ms",
+        "level": "WARN",
+        "count": 5,
+        "files": [
+          "logs/WT-001/train.log"
+        ],
+        "line_numbers": [
+          6,
+          8,
+          10,
+          12,
+          14
+        ],
+        "burst_ids": [
+          "B-0002"
+        ],
+        "first_ts": "2026-11-28T10:00:03Z",
+        "last_ts": "2026-11-28T10:00:07Z",
+        "sample": [
+          "2026-11-28T10:00:03Z WARN dataloader wait 176.0 ms exceeded compute time 22.9 ms",
+          "2026-11-28T10:00:04Z WARN dataloader wait 175.2 ms exceeded compute time 22.9 ms",
+          "2026-11-28T10:00:05Z WARN dataloader wait 174.8 ms exceeded compute time 22.9 ms"
+        ],
+        "novel": false,
+        "recurring": true,
+        "historical_matches": [
+          "HIST-001"
+        ],
+        "extraction": {
+          "group_id": "LG-807eb45886",
+          "template_hash": "807eb458860a365a",
+          "source_mode": "local",
+          "model": "gliner2-large-v1",
+          "facts": {
+            "failure_mode": [
+              "dataloader_starvation"
+            ],
+            "component": [
+              "dataloader"
+            ],
+            "severity": [
+              "WARN"
+            ],
+            "symptom": [
+              "dataloader wait <NUM> ms exceeded compute time <NUM> ms"
+            ],
+            "metric": [],
+            "value": []
+          },
+          "error": "FixtureMiss: sie.extract: no fixture matched request model=gliner2-large-v1 key=c8668b1afc214990 (nearest: 77825fd037e6cbb0)"
+        }
+      },
+      {
+        "group_id": "LG-b1a8575761",
+        "template_hash": "b1a857576196f9ac",
+        "template": "step <NUM> loss=<NUM> grad_norm=<NUM> step_ms=<NUM> loader_wait_ms=<NUM>",
+        "level": "INFO",
+        "count": 5,
+        "files": [
+          "logs/WT-001/train.log"
+        ],
+        "line_numbers": [
+          5,
+          7,
+          9,
+          11,
+          13
+        ],
+        "burst_ids": [
+          "B-0002"
+        ],
+        "first_ts": "2026-11-28T10:00:03Z",
+        "last_ts": "2026-11-28T10:00:07Z",
+        "sample": [
+          "2026-11-28T10:00:03Z INFO step 1 loss=2.56138 grad_norm=1.05906 step_ms=198.8 loader_wait_ms=176.0",
+          "2026-11-28T10:00:04Z INFO step 2 loss=2.51825 grad_norm=1.02975 step_ms=197.4 loader_wait_ms=175.2",
+          "2026-11-28T10:00:05Z INFO step 3 loss=2.47541 grad_norm=0.99846 step_ms=196.9 loader_wait_ms=174.8"
+        ],
+        "novel": false,
+        "recurring": true,
+        "historical_matches": [
+          "HIST-001",
+          "HIST-002",
+          "HIST-003"
+        ],
+        "extraction": {
+          "group_id": "LG-b1a8575761",
+          "template_hash": "b1a857576196f9ac",
+          "source_mode": "local",
+          "model": "gliner2-large-v1",
+          "facts": {
+            "failure_mode": [
+              "log_event"
+            ],
+            "component": [
+              "optimizer"
+            ],
+            "severity": [
+              "INFO"
+            ],
+            "symptom": [
+              "step <NUM> loss=<NUM> grad_norm=<NUM> step_ms=<NUM> loader_wait_ms=<NUM>"
+            ],
+            "metric": [
+              "loss",
+              "grad_norm",
+              "step_ms",
+              "loader_wait_ms"
+            ],
+            "value": []
+          },
+          "error": "FixtureMiss: sie.extract: no fixture matched request model=gliner2-large-v1 key=c8668b1afc214990 (nearest: 77825fd037e6cbb0)"
+        }
+      },
+      {
+        "group_id": "LG-18adedc52f",
+        "template_hash": "18adedc52f1c935e",
+        "template": "batch fetch blocked worker=<NUM> wait_ms=<NUM>",
+        "level": "WARN",
+        "count": 4,
+        "files": [
+          "logs/WT-001/dataloader.log"
+        ],
+        "line_numbers": [
+          3,
+          4,
+          5,
+          6
+        ],
+        "burst_ids": [
+          "B-0001"
+        ],
+        "first_ts": "2026-11-28T10:00:03Z",
+        "last_ts": "2026-11-28T10:00:06Z",
+        "sample": [
+          "2026-11-28T10:00:03Z WARN batch fetch blocked worker=0 wait_ms=176.0",
+          "2026-11-28T10:00:04Z WARN batch fetch blocked worker=0 wait_ms=175.2",
+          "2026-11-28T10:00:05Z WARN batch fetch blocked worker=0 wait_ms=174.8"
+        ],
+        "novel": true,
+        "recurring": false,
+        "historical_matches": [],
+        "extraction": {
+          "group_id": "LG-18adedc52f",
+          "template_hash": "18adedc52f1c935e",
+          "source_mode": "local",
+          "model": "gliner2-large-v1",
+          "facts": {
+            "failure_mode": [
+              "dataloader_starvation"
+            ],
+            "component": [
+              "dataloader"
+            ],
+            "severity": [
+              "WARN"
+            ],
+            "symptom": [
+              "batch fetch blocked worker=<NUM> wait_ms=<NUM>"
+            ],
+            "metric": [
+              "worker",
+              "wait_ms"
+            ],
+            "value": []
+          },
+          "error": "FixtureMiss: sie.extract: no fixture matched request model=gliner2-large-v1 key=c8668b1afc214990 (nearest: 77825fd037e6cbb0)"
+        }
+      },
+      {
+        "group_id": "LG-0a819a5548",
+        "template_hash": "0a819a55483b2114",
+        "template": "pin_memory is disabled; host to device copies may block",
+        "level": "WARN",
+        "count": 1,
+        "files": [
+          "logs/WT-001/dataloader.log"
+        ],
+        "line_numbers": [
+          2
+        ],
+        "burst_ids": [
+          "B-0001"
+        ],
+        "first_ts": "2026-11-28T10:00:02Z",
+        "last_ts": "2026-11-28T10:00:02Z",
+        "sample": [
+          "2026-11-28T10:00:02Z WARN pin_memory is disabled; host to device copies may block"
+        ],
+        "novel": true,
+        "recurring": false,
+        "historical_matches": [],
+        "extraction": {
+          "group_id": "LG-0a819a5548",
+          "template_hash": "0a819a55483b2114",
+          "source_mode": "local",
+          "model": "gliner2-large-v1",
+          "facts": {
+            "failure_mode": [
+              "log_event"
+            ],
+            "component": [
+              "gpu"
+            ],
+            "severity": [
+              "WARN"
+            ],
+            "symptom": [
+              "pin_memory is disabled; host to device copies may block"
+            ],
+            "metric": [],
+            "value": []
+          },
+          "error": "FixtureMiss: sie.extract: no fixture matched request model=gliner2-large-v1 key=c8668b1afc214990 (nearest: 77825fd037e6cbb0)"
+        }
+      },
+      {
+        "group_id": "LG-1d1896be0a",
+        "template_hash": "1d1896be0a82644a",
+        "template": "loader shutdown complete",
+        "level": "INFO",
+        "count": 1,
+        "files": [
+          "logs/WT-001/dataloader.log"
+        ],
+        "line_numbers": [
+          7
+        ],
+        "burst_ids": [
+          "B-0001"
+        ],
+        "first_ts": "2026-11-28T10:00:07Z",
+        "last_ts": "2026-11-28T10:00:07Z",
+        "sample": [
+          "2026-11-28T10:00:07Z INFO loader shutdown complete"
+        ],
+        "novel": true,
+        "recurring": false,
+        "historical_matches": [],
+        "extraction": {
+          "group_id": "LG-1d1896be0a",
+          "template_hash": "1d1896be0a82644a",
+          "source_mode": "local",
+          "model": "gliner2-large-v1",
+          "facts": {
+            "failure_mode": [
+              "log_event"
+            ],
+            "component": [
+              "unknown"
+            ],
+            "severity": [
+              "INFO"
+            ],
+            "symptom": [
+              "loader shutdown complete"
+            ],
+            "metric": [],
+            "value": []
+          },
+          "error": "FixtureMiss: sie.extract: no fixture matched request model=gliner2-large-v1 key=c8668b1afc214990 (nearest: 77825fd037e6cbb0)"
+        }
+      },
+      {
+        "group_id": "LG-2538ec1b99",
+        "template_hash": "2538ec1b99e321e3",
+        "template": "run finished exit_code=<NUM>",
+        "level": "INFO",
+        "count": 1,
+        "files": [
+          "logs/WT-001/train.log"
+        ],
+        "line_numbers": [
+          17
+        ],
+        "burst_ids": [
+          "B-0002"
+        ],
+        "first_ts": "2026-11-28T10:00:08Z",
+        "last_ts": "2026-11-28T10:00:08Z",
+        "sample": [
+          "2026-11-28T10:00:08Z INFO run finished exit_code=0"
+        ],
+        "novel": false,
+        "recurring": true,
+        "historical_matches": [
+          "HIST-001",
+          "HIST-002",
+          "HIST-003"
+        ],
+        "extraction": null
+      },
+      {
+        "group_id": "LG-2e5451cbc9",
+        "template_hash": "2e5451cbc97bf5eb",
+        "template": "dataloader workers ready",
+        "level": "INFO",
+        "count": 1,
+        "files": [
+          "logs/WT-001/train.log"
+        ],
+        "line_numbers": [
+          3
+        ],
+        "burst_ids": [
+          "B-0002"
+        ],
+        "first_ts": "2026-11-28T10:00:02Z",
+        "last_ts": "2026-11-28T10:00:02Z",
+        "sample": [
+          "2026-11-28T10:00:02Z INFO dataloader workers ready"
+        ],
+        "novel": true,
+        "recurring": false,
+        "historical_matches": [],
+        "extraction": null
+      },
+      {
+        "group_id": "LG-52c11f7d03",
+        "template_hash": "52c11f7d0345ad1c",
+        "template": "loader version=<NUM>",
+        "level": "INFO",
+        "count": 1,
+        "files": [
+          "logs/WT-001/dataloader.log"
+        ],
+        "line_numbers": [
+          1
+        ],
+        "burst_ids": [
+          "B-0001"
+        ],
+        "first_ts": "2026-11-28T10:00:02Z",
+        "last_ts": "2026-11-28T10:00:02Z",
+        "sample": [
+          "2026-11-28T10:00:02Z INFO loader version=2"
+        ],
+        "novel": true,
+        "recurring": false,
+        "historical_matches": [],
+        "extraction": null
+      },
+      {
+        "group_id": "LG-6c6ce9d31b",
+        "template_hash": "6c6ce9d31b65a4f7",
+        "template": "starting training run id=WT-<NUM> config=configs/train.yaml",
+        "level": "INFO",
+        "count": 1,
+        "files": [
+          "logs/WT-001/train.log"
+        ],
+        "line_numbers": [
+          1
+        ],
+        "burst_ids": [
+          "B-0002"
+        ],
+        "first_ts": "2026-11-28T10:00:01Z",
+        "last_ts": "2026-11-28T10:00:01Z",
+        "sample": [
+          "2026-11-28T10:00:01Z INFO starting training run id=WT-001 config=configs/train.yaml"
+        ],
+        "novel": true,
+        "recurring": false,
+        "historical_matches": [],
+        "extraction": null
+      },
+      {
+        "group_id": "LG-a29c7b1327",
+        "template_hash": "a29c7b13277175cc",
+        "template": "throughput summary samples_per_second=<NUM> median_step_ms=<NUM>",
+        "level": "INFO",
+        "count": 1,
+        "files": [
+          "logs/WT-001/train.log"
+        ],
+        "line_numbers": [
+          15
+        ],
+        "burst_ids": [
+          "B-0002"
+        ],
+        "first_ts": "2026-11-28T10:00:08Z",
+        "last_ts": "2026-11-28T10:00:08Z",
+        "sample": [
+          "2026-11-28T10:00:08Z INFO throughput summary samples_per_second=2574.82 median_step_ms=198.849"
+        ],
+        "novel": false,
+        "recurring": true,
+        "historical_matches": [
+          "HIST-001"
+        ],
+        "extraction": null
+      },
+      {
+        "group_id": "LG-b3bd9a6188",
+        "template_hash": "b3bd9a618898995b",
+        "template": "resolved config batch_size=<NUM> num_workers=<NUM> hidden_dim=<NUM> precision=fp32",
+        "level": "INFO",
+        "count": 1,
+        "files": [
+          "logs/WT-001/train.log"
+        ],
+        "line_numbers": [
+          2
+        ],
+        "burst_ids": [
+          "B-0002"
+        ],
+        "first_ts": "2026-11-28T10:00:01Z",
+        "last_ts": "2026-11-28T10:00:01Z",
+        "sample": [
+          "2026-11-28T10:00:01Z INFO resolved config batch_size=512 num_workers=0 hidden_dim=256 precision=fp32"
+        ],
+        "novel": false,
+        "recurring": true,
+        "historical_matches": [
+          "HIST-001",
+          "HIST-002"
+        ],
+        "extraction": null
+      },
+      {
+        "group_id": "LG-b9e56ca0a0",
+        "template_hash": "b9e56ca0a0363010",
+        "template": "dataloader worker count is <NUM>; batch preparation is serialised",
+        "level": "WARN",
+        "count": 1,
+        "files": [
+          "logs/WT-001/train.log"
+        ],
+        "line_numbers": [
+          4
+        ],
+        "burst_ids": [
+          "B-0002"
+        ],
+        "first_ts": "2026-11-28T10:00:02Z",
+        "last_ts": "2026-11-28T10:00:02Z",
+        "sample": [
+          "2026-11-28T10:00:02Z WARN dataloader worker count is 0; batch preparation is serialised"
+        ],
+        "novel": false,
+        "recurring": true,
+        "historical_matches": [
+          "HIST-001"
+        ],
+        "extraction": null
+      },
+      {
+        "group_id": "LG-fc05411efb",
+        "template_hash": "fc05411efb284707",
+        "template": "throughput below baseline samples_per_second=<NUM> expected=<NUM>",
+        "level": "WARN",
+        "count": 1,
+        "files": [
+          "logs/WT-001/train.log"
+        ],
+        "line_numbers": [
+          16
+        ],
+        "burst_ids": [
+          "B-0002"
+        ],
+        "first_ts": "2026-11-28T10:00:08Z",
+        "last_ts": "2026-11-28T10:00:08Z",
+        "sample": [
+          "2026-11-28T10:00:08Z WARN throughput below baseline samples_per_second=2574.82 expected=5532.21"
+        ],
+        "novel": false,
+        "recurring": true,
+        "historical_matches": [
+          "HIST-001"
+        ],
+        "extraction": null
+      }
+    ],
+    "novel_groups": [
+      {
+        "group_id": "LG-18adedc52f",
+        "template_hash": "18adedc52f1c935e",
+        "template": "batch fetch blocked worker=<NUM> wait_ms=<NUM>",
+        "level": "WARN",
+        "count": 4,
+        "files": [
+          "logs/WT-001/dataloader.log"
+        ],
+        "line_numbers": [
+          3,
+          4,
+          5,
+          6
+        ],
+        "burst_ids": [
+          "B-0001"
+        ],
+        "first_ts": "2026-11-28T10:00:03Z",
+        "last_ts": "2026-11-28T10:00:06Z",
+        "sample": [
+          "2026-11-28T10:00:03Z WARN batch fetch blocked worker=0 wait_ms=176.0",
+          "2026-11-28T10:00:04Z WARN batch fetch blocked worker=0 wait_ms=175.2",
+          "2026-11-28T10:00:05Z WARN batch fetch blocked worker=0 wait_ms=174.8"
+        ],
+        "novel": true,
+        "recurring": false,
+        "historical_matches": [],
+        "extraction": {
+          "group_id": "LG-18adedc52f",
+          "template_hash": "18adedc52f1c935e",
+          "source_mode": "local",
+          "model": "gliner2-large-v1",
+          "facts": {
+            "failure_mode": [
+              "dataloader_starvation"
+            ],
+            "component": [
+              "dataloader"
+            ],
+            "severity": [
+              "WARN"
+            ],
+            "symptom": [
+              "batch fetch blocked worker=<NUM> wait_ms=<NUM>"
+            ],
+            "metric": [
+              "worker",
+              "wait_ms"
+            ],
+            "value": []
+          },
+          "error": "FixtureMiss: sie.extract: no fixture matched request model=gliner2-large-v1 key=c8668b1afc214990 (nearest: 77825fd037e6cbb0)"
+        }
+      },
+      {
+        "group_id": "LG-0a819a5548",
+        "template_hash": "0a819a55483b2114",
+        "template": "pin_memory is disabled; host to device copies may block",
+        "level": "WARN",
+        "count": 1,
+        "files": [
+          "logs/WT-001/dataloader.log"
+        ],
+        "line_numbers": [
+          2
+        ],
+        "burst_ids": [
+          "B-0001"
+        ],
+        "first_ts": "2026-11-28T10:00:02Z",
+        "last_ts": "2026-11-28T10:00:02Z",
+        "sample": [
+          "2026-11-28T10:00:02Z WARN pin_memory is disabled; host to device copies may block"
+        ],
+        "novel": true,
+        "recurring": false,
+        "historical_matches": [],
+        "extraction": {
+          "group_id": "LG-0a819a5548",
+          "template_hash": "0a819a55483b2114",
+          "source_mode": "local",
+          "model": "gliner2-large-v1",
+          "facts": {
+            "failure_mode": [
+              "log_event"
+            ],
+            "component": [
+              "gpu"
+            ],
+            "severity": [
+              "WARN"
+            ],
+            "symptom": [
+              "pin_memory is disabled; host to device copies may block"
+            ],
+            "metric": [],
+            "value": []
+          },
+          "error": "FixtureMiss: sie.extract: no fixture matched request model=gliner2-large-v1 key=c8668b1afc214990 (nearest: 77825fd037e6cbb0)"
+        }
+      },
+      {
+        "group_id": "LG-1d1896be0a",
+        "template_hash": "1d1896be0a82644a",
+        "template": "loader shutdown complete",
+        "level": "INFO",
+        "count": 1,
+        "files": [
+          "logs/WT-001/dataloader.log"
+        ],
+        "line_numbers": [
+          7
+        ],
+        "burst_ids": [
+          "B-0001"
+        ],
+        "first_ts": "2026-11-28T10:00:07Z",
+        "last_ts": "2026-11-28T10:00:07Z",
+        "sample": [
+          "2026-11-28T10:00:07Z INFO loader shutdown complete"
+        ],
+        "novel": true,
+        "recurring": false,
+        "historical_matches": [],
+        "extraction": {
+          "group_id": "LG-1d1896be0a",
+          "template_hash": "1d1896be0a82644a",
+          "source_mode": "local",
+          "model": "gliner2-large-v1",
+          "facts": {
+            "failure_mode": [
+              "log_event"
+            ],
+            "component": [
+              "unknown"
+            ],
+            "severity": [
+              "INFO"
+            ],
+            "symptom": [
+              "loader shutdown complete"
+            ],
+            "metric": [],
+            "value": []
+          },
+          "error": "FixtureMiss: sie.extract: no fixture matched request model=gliner2-large-v1 key=c8668b1afc214990 (nearest: 77825fd037e6cbb0)"
+        }
+      },
+      {
+        "group_id": "LG-2e5451cbc9",
+        "template_hash": "2e5451cbc97bf5eb",
+        "template": "dataloader workers ready",
+        "level": "INFO",
+        "count": 1,
+        "files": [
+          "logs/WT-001/train.log"
+        ],
+        "line_numbers": [
+          3
+        ],
+        "burst_ids": [
+          "B-0002"
+        ],
+        "first_ts": "2026-11-28T10:00:02Z",
+        "last_ts": "2026-11-28T10:00:02Z",
+        "sample": [
+          "2026-11-28T10:00:02Z INFO dataloader workers ready"
+        ],
+        "novel": true,
+        "recurring": false,
+        "historical_matches": [],
+        "extraction": null
+      },
+      {
+        "group_id": "LG-52c11f7d03",
+        "template_hash": "52c11f7d0345ad1c",
+        "template": "loader version=<NUM>",
+        "level": "INFO",
+        "count": 1,
+        "files": [
+          "logs/WT-001/dataloader.log"
+        ],
+        "line_numbers": [
+          1
+        ],
+        "burst_ids": [
+          "B-0001"
+        ],
+        "first_ts": "2026-11-28T10:00:02Z",
+        "last_ts": "2026-11-28T10:00:02Z",
+        "sample": [
+          "2026-11-28T10:00:02Z INFO loader version=2"
+        ],
+        "novel": true,
+        "recurring": false,
+        "historical_matches": [],
+        "extraction": null
+      },
+      {
+        "group_id": "LG-6c6ce9d31b",
+        "template_hash": "6c6ce9d31b65a4f7",
+        "template": "starting training run id=WT-<NUM> config=configs/train.yaml",
+        "level": "INFO",
+        "count": 1,
+        "files": [
+          "logs/WT-001/train.log"
+        ],
+        "line_numbers": [
+          1
+        ],
+        "burst_ids": [
+          "B-0002"
+        ],
+        "first_ts": "2026-11-28T10:00:01Z",
+        "last_ts": "2026-11-28T10:00:01Z",
+        "sample": [
+          "2026-11-28T10:00:01Z INFO starting training run id=WT-001 config=configs/train.yaml"
+        ],
+        "novel": true,
+        "recurring": false,
+        "historical_matches": [],
+        "extraction": null
+      }
+    ],
+    "recurring_groups": [
+      {
+        "group_id": "LG-807eb45886",
+        "template_hash": "807eb458860a365a",
+        "template": "dataloader wait <NUM> ms exceeded compute time <NUM> ms",
+        "level": "WARN",
+        "count": 5,
+        "files": [
+          "logs/WT-001/train.log"
+        ],
+        "line_numbers": [
+          6,
+          8,
+          10,
+          12,
+          14
+        ],
+        "burst_ids": [
+          "B-0002"
+        ],
+        "first_ts": "2026-11-28T10:00:03Z",
+        "last_ts": "2026-11-28T10:00:07Z",
+        "sample": [
+          "2026-11-28T10:00:03Z WARN dataloader wait 176.0 ms exceeded compute time 22.9 ms",
+          "2026-11-28T10:00:04Z WARN dataloader wait 175.2 ms exceeded compute time 22.9 ms",
+          "2026-11-28T10:00:05Z WARN dataloader wait 174.8 ms exceeded compute time 22.9 ms"
+        ],
+        "novel": false,
+        "recurring": true,
+        "historical_matches": [
+          "HIST-001"
+        ],
+        "extraction": {
+          "group_id": "LG-807eb45886",
+          "template_hash": "807eb458860a365a",
+          "source_mode": "local",
+          "model": "gliner2-large-v1",
+          "facts": {
+            "failure_mode": [
+              "dataloader_starvation"
+            ],
+            "component": [
+              "dataloader"
+            ],
+            "severity": [
+              "WARN"
+            ],
+            "symptom": [
+              "dataloader wait <NUM> ms exceeded compute time <NUM> ms"
+            ],
+            "metric": [],
+            "value": []
+          },
+          "error": "FixtureMiss: sie.extract: no fixture matched request model=gliner2-large-v1 key=c8668b1afc214990 (nearest: 77825fd037e6cbb0)"
+        }
+      },
+      {
+        "group_id": "LG-b1a8575761",
+        "template_hash": "b1a857576196f9ac",
+        "template": "step <NUM> loss=<NUM> grad_norm=<NUM> step_ms=<NUM> loader_wait_ms=<NUM>",
+        "level": "INFO",
+        "count": 5,
+        "files": [
+          "logs/WT-001/train.log"
+        ],
+        "line_numbers": [
+          5,
+          7,
+          9,
+          11,
+          13
+        ],
+        "burst_ids": [
+          "B-0002"
+        ],
+        "first_ts": "2026-11-28T10:00:03Z",
+        "last_ts": "2026-11-28T10:00:07Z",
+        "sample": [
+          "2026-11-28T10:00:03Z INFO step 1 loss=2.56138 grad_norm=1.05906 step_ms=198.8 loader_wait_ms=176.0",
+          "2026-11-28T10:00:04Z INFO step 2 loss=2.51825 grad_norm=1.02975 step_ms=197.4 loader_wait_ms=175.2",
+          "2026-11-28T10:00:05Z INFO step 3 loss=2.47541 grad_norm=0.99846 step_ms=196.9 loader_wait_ms=174.8"
+        ],
+        "novel": false,
+        "recurring": true,
+        "historical_matches": [
+          "HIST-001",
+          "HIST-002",
+          "HIST-003"
+        ],
+        "extraction": {
+          "group_id": "LG-b1a8575761",
+          "template_hash": "b1a857576196f9ac",
+          "source_mode": "local",
+          "model": "gliner2-large-v1",
+          "facts": {
+            "failure_mode": [
+              "log_event"
+            ],
+            "component": [
+              "optimizer"
+            ],
+            "severity": [
+              "INFO"
+            ],
+            "symptom": [
+              "step <NUM> loss=<NUM> grad_norm=<NUM> step_ms=<NUM> loader_wait_ms=<NUM>"
+            ],
+            "metric": [
+              "loss",
+              "grad_norm",
+              "step_ms",
+              "loader_wait_ms"
+            ],
+            "value": []
+          },
+          "error": "FixtureMiss: sie.extract: no fixture matched request model=gliner2-large-v1 key=c8668b1afc214990 (nearest: 77825fd037e6cbb0)"
+        }
+      },
+      {
+        "group_id": "LG-2538ec1b99",
+        "template_hash": "2538ec1b99e321e3",
+        "template": "run finished exit_code=<NUM>",
+        "level": "INFO",
+        "count": 1,
+        "files": [
+          "logs/WT-001/train.log"
+        ],
+        "line_numbers": [
+          17
+        ],
+        "burst_ids": [
+          "B-0002"
+        ],
+        "first_ts": "2026-11-28T10:00:08Z",
+        "last_ts": "2026-11-28T10:00:08Z",
+        "sample": [
+          "2026-11-28T10:00:08Z INFO run finished exit_code=0"
+        ],
+        "novel": false,
+        "recurring": true,
+        "historical_matches": [
+          "HIST-001",
+          "HIST-002",
+          "HIST-003"
+        ],
+        "extraction": null
+      },
+      {
+        "group_id": "LG-a29c7b1327",
+        "template_hash": "a29c7b13277175cc",
+        "template": "throughput summary samples_per_second=<NUM> median_step_ms=<NUM>",
+        "level": "INFO",
+        "count": 1,
+        "files": [
+          "logs/WT-001/train.log"
+        ],
+        "line_numbers": [
+          15
+        ],
+        "burst_ids": [
+          "B-0002"
+        ],
+        "first_ts": "2026-11-28T10:00:08Z",
+        "last_ts": "2026-11-28T10:00:08Z",
+        "sample": [
+          "2026-11-28T10:00:08Z INFO throughput summary samples_per_second=2574.82 median_step_ms=198.849"
+        ],
+        "novel": false,
+        "recurring": true,
+        "historical_matches": [
+          "HIST-001"
+        ],
+        "extraction": null
+      },
+      {
+        "group_id": "LG-b3bd9a6188",
+        "template_hash": "b3bd9a618898995b",
+        "template": "resolved config batch_size=<NUM> num_workers=<NUM> hidden_dim=<NUM> precision=fp32",
+        "level": "INFO",
+        "count": 1,
+        "files": [
+          "logs/WT-001/train.log"
+        ],
+        "line_numbers": [
+          2
+        ],
+        "burst_ids": [
+          "B-0002"
+        ],
+        "first_ts": "2026-11-28T10:00:01Z",
+        "last_ts": "2026-11-28T10:00:01Z",
+        "sample": [
+          "2026-11-28T10:00:01Z INFO resolved config batch_size=512 num_workers=0 hidden_dim=256 precision=fp32"
+        ],
+        "novel": false,
+        "recurring": true,
+        "historical_matches": [
+          "HIST-001",
+          "HIST-002"
+        ],
+        "extraction": null
+      },
+      {
+        "group_id": "LG-b9e56ca0a0",
+        "template_hash": "b9e56ca0a0363010",
+        "template": "dataloader worker count is <NUM>; batch preparation is serialised",
+        "level": "WARN",
+        "count": 1,
+        "files": [
+          "logs/WT-001/train.log"
+        ],
+        "line_numbers": [
+          4
+        ],
+        "burst_ids": [
+          "B-0002"
+        ],
+        "first_ts": "2026-11-28T10:00:02Z",
+        "last_ts": "2026-11-28T10:00:02Z",
+        "sample": [
+          "2026-11-28T10:00:02Z WARN dataloader worker count is 0; batch preparation is serialised"
+        ],
+        "novel": false,
+        "recurring": true,
+        "historical_matches": [
+          "HIST-001"
+        ],
+        "extraction": null
+      },
+      {
+        "group_id": "LG-fc05411efb",
+        "template_hash": "fc05411efb284707",
+        "template": "throughput below baseline samples_per_second=<NUM> expected=<NUM>",
+        "level": "WARN",
+        "count": 1,
+        "files": [
+          "logs/WT-001/train.log"
+        ],
+        "line_numbers": [
+          16
+        ],
+        "burst_ids": [
+          "B-0002"
+        ],
+        "first_ts": "2026-11-28T10:00:08Z",
+        "last_ts": "2026-11-28T10:00:08Z",
+        "sample": [
+          "2026-11-28T10:00:08Z WARN throughput below baseline samples_per_second=2574.82 expected=5532.21"
+        ],
+        "novel": false,
+        "recurring": true,
+        "historical_matches": [
+          "HIST-001"
+        ],
+        "extraction": null
+      }
+    ],
+    "extractions": [
+      {
+        "group_id": "LG-807eb45886",
+        "template_hash": "807eb458860a365a",
+        "source_mode": "local",
+        "model": "gliner2-large-v1",
+        "facts": {
+          "failure_mode": [
+            "dataloader_starvation"
+          ],
+          "component": [
+            "dataloader"
+          ],
+          "severity": [
+            "WARN"
+          ],
+          "symptom": [
+            "dataloader wait <NUM> ms exceeded compute time <NUM> ms"
+          ],
+          "metric": [],
+          "value": []
+        },
+        "error": "FixtureMiss: sie.extract: no fixture matched request model=gliner2-large-v1 key=c8668b1afc214990 (nearest: 77825fd037e6cbb0)"
+      },
+      {
+        "group_id": "LG-b1a8575761",
+        "template_hash": "b1a857576196f9ac",
+        "source_mode": "local",
+        "model": "gliner2-large-v1",
+        "facts": {
+          "failure_mode": [
+            "log_event"
+          ],
+          "component": [
+            "optimizer"
+          ],
+          "severity": [
+            "INFO"
+          ],
+          "symptom": [
+            "step <NUM> loss=<NUM> grad_norm=<NUM> step_ms=<NUM> loader_wait_ms=<NUM>"
+          ],
+          "metric": [
+            "loss",
+            "grad_norm",
+            "step_ms",
+            "loader_wait_ms"
+          ],
+          "value": []
+        },
+        "error": "FixtureMiss: sie.extract: no fixture matched request model=gliner2-large-v1 key=c8668b1afc214990 (nearest: 77825fd037e6cbb0)"
+      },
+      {
+        "group_id": "LG-18adedc52f",
+        "template_hash": "18adedc52f1c935e",
+        "source_mode": "local",
+        "model": "gliner2-large-v1",
+        "facts": {
+          "failure_mode": [
+            "dataloader_starvation"
+          ],
+          "component": [
+            "dataloader"
+          ],
+          "severity": [
+            "WARN"
+          ],
+          "symptom": [
+            "batch fetch blocked worker=<NUM> wait_ms=<NUM>"
+          ],
+          "metric": [
+            "worker",
+            "wait_ms"
+          ],
+          "value": []
+        },
+        "error": "FixtureMiss: sie.extract: no fixture matched request model=gliner2-large-v1 key=c8668b1afc214990 (nearest: 77825fd037e6cbb0)"
+      },
+      {
+        "group_id": "LG-0a819a5548",
+        "template_hash": "0a819a55483b2114",
+        "source_mode": "local",
+        "model": "gliner2-large-v1",
+        "facts": {
+          "failure_mode": [
+            "log_event"
+          ],
+          "component": [
+            "gpu"
+          ],
+          "severity": [
+            "WARN"
+          ],
+          "symptom": [
+            "pin_memory is disabled; host to device copies may block"
+          ],
+          "metric": [],
+          "value": []
+        },
+        "error": "FixtureMiss: sie.extract: no fixture matched request model=gliner2-large-v1 key=c8668b1afc214990 (nearest: 77825fd037e6cbb0)"
+      },
+      {
+        "group_id": "LG-1d1896be0a",
+        "template_hash": "1d1896be0a82644a",
+        "source_mode": "local",
+        "model": "gliner2-large-v1",
+        "facts": {
+          "failure_mode": [
+            "log_event"
+          ],
+          "component": [
+            "unknown"
+          ],
+          "severity": [
+            "INFO"
+          ],
+          "symptom": [
+            "loader shutdown complete"
+          ],
+          "metric": [],
+          "value": []
+        },
+        "error": "FixtureMiss: sie.extract: no fixture matched request model=gliner2-large-v1 key=c8668b1afc214990 (nearest: 77825fd037e6cbb0)"
+      }
+    ],
+    "historical_log_groups": [
+      {
+        "incident_id": "HIST-001",
+        "structural_overlap": {
+          "jaccard": 0.5,
+          "containment": 0.5385,
+          "shared": 7.0
+        },
+        "shared_templates": [
+          {
+            "group_id": "LG-807eb45886",
+            "template_hash": "807eb458860a365a",
+            "template": "dataloader wait <NUM> ms exceeded compute time <NUM> ms",
+            "level": "WARN",
+            "count": 2,
+            "first_ts": "2026-10-14T08:00:03Z",
+            "last_ts": "2026-10-14T08:00:04Z",
+            "sample": [
+              "2026-10-14T08:00:03Z WARN dataloader wait 174.0 ms exceeded compute time 22.9 ms",
+              "2026-10-14T08:00:04Z WARN dataloader wait 173.2 ms exceeded compute time 22.9 ms"
+            ],
+            "files": [
+              "HIST-001/logs/train.log"
+            ]
+          },
+          {
+            "group_id": "LG-b1a8575761",
+            "template_hash": "b1a857576196f9ac",
+            "template": "step <NUM> loss=<NUM> grad_norm=<NUM> step_ms=<NUM> loader_wait_ms=<NUM>",
+            "level": "INFO",
+            "count": 2,
+            "first_ts": "2026-10-14T08:00:03Z",
+            "last_ts": "2026-10-14T08:00:04Z",
+            "sample": [
+              "2026-10-14T08:00:03Z INFO step 1 loss=2.57 grad_norm=1.04 step_ms=197.2 loader_wait_ms=174.0",
+              "2026-10-14T08:00:04Z INFO step 2 loss=2.52 grad_norm=1.01 step_ms=196.4 loader_wait_ms=173.2"
+            ],
+            "files": [
+              "HIST-001/logs/train.log"
+            ]
+          },
+          {
+            "group_id": "LG-2538ec1b99",
+            "template_hash": "2538ec1b99e321e3",
+            "template": "run finished exit_code=<NUM>",
+            "level": "INFO",
+            "count": 1,
+            "first_ts": "2026-10-14T08:00:05Z",
+            "last_ts": "2026-10-14T08:00:05Z",
+            "sample": [
+              "2026-10-14T08:00:05Z INFO run finished exit_code=0"
+            ],
+            "files": [
+              "HIST-001/logs/train.log"
+            ]
+          },
+          {
+            "group_id": "LG-a29c7b1327",
+            "template_hash": "a29c7b13277175cc",
+            "template": "throughput summary samples_per_second=<NUM> median_step_ms=<NUM>",
+            "level": "INFO",
+            "count": 1,
+            "first_ts": "2026-10-14T08:00:05Z",
+            "last_ts": "2026-10-14T08:00:05Z",
+            "sample": [
+              "2026-10-14T08:00:05Z INFO throughput summary samples_per_second=2601.4 median_step_ms=196.8"
+            ],
+            "files": [
+              "HIST-001/logs/train.log"
+            ]
+          },
+          {
+            "group_id": "LG-b3bd9a6188",
+            "template_hash": "b3bd9a618898995b",
+            "template": "resolved config batch_size=<NUM> num_workers=<NUM> hidden_dim=<NUM> precision=fp32",
+            "level": "INFO",
+            "count": 1,
+            "first_ts": "2026-10-14T08:00:01Z",
+            "last_ts": "2026-10-14T08:00:01Z",
+            "sample": [
+              "2026-10-14T08:00:01Z INFO resolved config batch_size=512 num_workers=0 hidden_dim=256 precision=fp32"
+            ],
+            "files": [
+              "HIST-001/logs/train.log"
+            ]
+          }
+        ],
+        "historical_group_count": 8,
+        "log_group_matches": []
+      },
+      {
+        "incident_id": "HIST-002",
+        "structural_overlap": {
+          "jaccard": 0.1765,
+          "containment": 0.2308,
+          "shared": 3.0
+        },
+        "shared_templates": [
+          {
+            "group_id": "LG-2538ec1b99",
+            "template_hash": "2538ec1b99e321e3",
+            "template": "run finished exit_code=<NUM>",
+            "level": "INFO",
+            "count": 1,
+            "first_ts": "2026-09-02T14:12:05Z",
+            "last_ts": "2026-09-02T14:12:05Z",
+            "sample": [
+              "2026-09-02T14:12:05Z INFO run finished exit_code=1"
+            ],
+            "files": [
+              "HIST-002/logs/train.log"
+            ]
+          },
+          {
+            "group_id": "LG-b1a8575761",
+            "template_hash": "b1a857576196f9ac",
+            "template": "step <NUM> loss=<NUM> grad_norm=<NUM> step_ms=<NUM> loader_wait_ms=<NUM>",
+            "level": "INFO",
+            "count": 1,
+            "first_ts": "2026-09-02T14:12:03Z",
+            "last_ts": "2026-09-02T14:12:03Z",
+            "sample": [
+              "2026-09-02T14:12:03Z INFO step 1 loss=2.71 grad_norm=1.18 step_ms=402.1 loader_wait_ms=44.0"
+            ],
+            "files": [
+              "HIST-002/logs/train.log"
+            ]
+          },
+          {
+            "group_id": "LG-b3bd9a6188",
+            "template_hash": "b3bd9a618898995b",
+            "template": "resolved config batch_size=<NUM> num_workers=<NUM> hidden_dim=<NUM> precision=fp32",
+            "level": "INFO",
+            "count": 1,
+            "first_ts": "2026-09-02T14:12:01Z",
+            "last_ts": "2026-09-02T14:12:01Z",
+            "sample": [
+              "2026-09-02T14:12:01Z INFO resolved config batch_size=1024 num_workers=4 hidden_dim=512 precision=fp32"
+            ],
+            "files": [
+              "HIST-002/logs/train.log"
+            ]
+          }
+        ],
+        "historical_group_count": 7,
+        "log_group_matches": []
+      },
+      {
+        "incident_id": "HIST-003",
+        "structural_overlap": {
+          "jaccard": 0.1111,
+          "containment": 0.1538,
+          "shared": 2.0
+        },
+        "shared_templates": [
+          {
+            "group_id": "LG-2538ec1b99",
+            "template_hash": "2538ec1b99e321e3",
+            "template": "run finished exit_code=<NUM>",
+            "level": "INFO",
+            "count": 1,
+            "first_ts": "2026-08-19T09:30:03Z",
+            "last_ts": "2026-08-19T09:30:03Z",
+            "sample": [
+              "2026-08-19T09:30:03Z INFO run finished exit_code=1"
+            ],
+            "files": [
+              "HIST-003/logs/train.log"
+            ]
+          },
+          {
+            "group_id": "LG-b1a8575761",
+            "template_hash": "b1a857576196f9ac",
+            "template": "step <NUM> loss=<NUM> grad_norm=<NUM> step_ms=<NUM> loader_wait_ms=<NUM>",
+            "level": "INFO",
+            "count": 1,
+            "first_ts": "2026-08-19T09:30:02Z",
+            "last_ts": "2026-08-19T09:30:02Z",
+            "sample": [
+              "2026-08-19T09:30:02Z INFO step 1 loss=2.63 grad_norm=1.02 step_ms=88.4 loader_wait_ms=21.0"
+            ],
+            "files": [
+              "HIST-003/logs/train.log"
+            ]
+          }
+        ],
+        "historical_group_count": 7,
+        "log_group_matches": []
+      }
+    ],
+    "artifacts": {
+      "files": {
+        "logs/WT-001/dataloader.log": "WT-001/logs/1eba1224-dataloader.log",
+        "logs/WT-001/train.log": "WT-001/logs/b4ff7251-train.log"
+      },
+      "analysis": "WT-001/log_analysis.json",
+      "analysis_path": "WT-001/log_analysis.json"
+    },
+    "artifact": "WT-001/log_analysis.json",
+    "errors": []
+  },
+  "historical_intelligence": {
+    "matches": [
+      {
+        "incident_id": "HIST-001",
+        "title": "Throughput collapse after dataloader workers were disabled",
+        "summary": "A 2x throughput regression followed a config change that set num_workers to 0 while raising batch_size.",
+        "root_cause": "The loader serialised batch preparation, starving the GPU.",
+        "fix": "Restore num_workers to at least 4 and re-benchmark.",
+        "fix_verified": true,
+        "tags": [
+          "throughput",
+          "dataloader",
+          "num_workers"
+        ],
+        "metrics": {
+          "batch_size": 512,
+          "dataloader_wait_ms": 174.0,
+          "num_workers": 0,
+          "samples_per_second": 2601.4,
+          "val_accuracy": 0.58,
+          "val_loss": 1.84
+        },
+        "logs_path": "",
+        "source": "corpus",
+        "similarity": 0.4508,
+        "structural_overlap": {
+          "jaccard": 0.5,
+          "containment": 0.5385,
+          "shared": 7.0
+        },
+        "metric_similarity": 0.0,
+        "score": 0.4401,
+        "log_group_matches": [
+          {
+            "group_id": "LG-807eb45886",
+            "template_hash": "807eb458860a365a",
+            "template": "dataloader wait <NUM> ms exceeded compute time <NUM> ms",
+            "level": "WARN",
+            "count": 2,
+            "first_ts": "2026-10-14T08:00:03Z",
+            "last_ts": "2026-10-14T08:00:04Z",
+            "sample": [
+              "2026-10-14T08:00:03Z WARN dataloader wait 174.0 ms exceeded compute time 22.9 ms",
+              "2026-10-14T08:00:04Z WARN dataloader wait 173.2 ms exceeded compute time 22.9 ms"
+            ],
+            "files": [
+              "HIST-001/logs/train.log"
+            ]
+          },
+          {
+            "group_id": "LG-b1a8575761",
+            "template_hash": "b1a857576196f9ac",
+            "template": "step <NUM> loss=<NUM> grad_norm=<NUM> step_ms=<NUM> loader_wait_ms=<NUM>",
+            "level": "INFO",
+            "count": 2,
+            "first_ts": "2026-10-14T08:00:03Z",
+            "last_ts": "2026-10-14T08:00:04Z",
+            "sample": [
+              "2026-10-14T08:00:03Z INFO step 1 loss=2.57 grad_norm=1.04 step_ms=197.2 loader_wait_ms=174.0",
+              "2026-10-14T08:00:04Z INFO step 2 loss=2.52 grad_norm=1.01 step_ms=196.4 loader_wait_ms=173.2"
+            ],
+            "files": [
+              "HIST-001/logs/train.log"
+            ]
+          },
+          {
+            "group_id": "LG-2538ec1b99",
+            "template_hash": "2538ec1b99e321e3",
+            "template": "run finished exit_code=<NUM>",
+            "level": "INFO",
+            "count": 1,
+            "first_ts": "2026-10-14T08:00:05Z",
+            "last_ts": "2026-10-14T08:00:05Z",
+            "sample": [
+              "2026-10-14T08:00:05Z INFO run finished exit_code=0"
+            ],
+            "files": [
+              "HIST-001/logs/train.log"
+            ]
+          },
+          {
+            "group_id": "LG-a29c7b1327",
+            "template_hash": "a29c7b13277175cc",
+            "template": "throughput summary samples_per_second=<NUM> median_step_ms=<NUM>",
+            "level": "INFO",
+            "count": 1,
+            "first_ts": "2026-10-14T08:00:05Z",
+            "last_ts": "2026-10-14T08:00:05Z",
+            "sample": [
+              "2026-10-14T08:00:05Z INFO throughput summary samples_per_second=2601.4 median_step_ms=196.8"
+            ],
+            "files": [
+              "HIST-001/logs/train.log"
+            ]
+          },
+          {
+            "group_id": "LG-b3bd9a6188",
+            "template_hash": "b3bd9a618898995b",
+            "template": "resolved config batch_size=<NUM> num_workers=<NUM> hidden_dim=<NUM> precision=fp32",
+            "level": "INFO",
+            "count": 1,
+            "first_ts": "2026-10-14T08:00:01Z",
+            "last_ts": "2026-10-14T08:00:01Z",
+            "sample": [
+              "2026-10-14T08:00:01Z INFO resolved config batch_size=512 num_workers=0 hidden_dim=256 precision=fp32"
+            ],
+            "files": [
+              "HIST-001/logs/train.log"
+            ]
+          }
+        ],
+        "log_groups": [
+          {
+            "group_id": "LG-807eb45886",
+            "template_hash": "807eb458860a365a",
+            "template": "dataloader wait <NUM> ms exceeded compute time <NUM> ms",
+            "level": "WARN",
+            "count": 2
+          },
+          {
+            "group_id": "LG-b1a8575761",
+            "template_hash": "b1a857576196f9ac",
+            "template": "step <NUM> loss=<NUM> grad_norm=<NUM> step_ms=<NUM> loader_wait_ms=<NUM>",
+            "level": "INFO",
+            "count": 2
+          },
+          {
+            "group_id": "LG-2538ec1b99",
+            "template_hash": "2538ec1b99e321e3",
+            "template": "run finished exit_code=<NUM>",
+            "level": "INFO",
+            "count": 1
+          },
+          {
+            "group_id": "LG-4e37829470",
+            "template_hash": "4e37829470e7bec0",
+            "template": "starting training run id=HIST-<NUM> config=configs/train.yaml",
+            "level": "INFO",
+            "count": 1
+          },
+          {
+            "group_id": "LG-a29c7b1327",
+            "template_hash": "a29c7b13277175cc",
+            "template": "throughput summary samples_per_second=<NUM> median_step_ms=<NUM>",
+            "level": "INFO",
+            "count": 1
+          },
+          {
+            "group_id": "LG-b3bd9a6188",
+            "template_hash": "b3bd9a618898995b",
+            "template": "resolved config batch_size=<NUM> num_workers=<NUM> hidden_dim=<NUM> precision=fp32",
+            "level": "INFO",
+            "count": 1
+          },
+          {
+            "group_id": "LG-b9e56ca0a0",
+            "template_hash": "b9e56ca0a0363010",
+            "template": "dataloader worker count is <NUM>; batch preparation is serialised",
+            "level": "WARN",
+            "count": 1
+          },
+          {
+            "group_id": "LG-fc05411efb",
+            "template_hash": "fc05411efb284707",
+            "template": "throughput below baseline samples_per_second=<NUM> expected=<NUM>",
+            "level": "WARN",
+            "count": 1
+          }
+        ],
+        "metric_comparison": {
+          "metrics": {
+            "samples_per_second": {
+              "current": 2574.82,
+              "historical": 2601.4,
+              "delta": -26.58,
+              "delta_pct": -1.02,
+              "direction": "worse"
+            },
+            "val_accuracy": {
+              "current": 0.58,
+              "historical": 0.58,
+              "delta": 0.0,
+              "delta_pct": 0.0,
+              "direction": "same"
+            }
+          },
+          "regressions": [
+            "samples_per_second"
+          ],
+          "improvements": [],
+          "shared_metrics": [
+            "samples_per_second",
+            "val_accuracy"
+          ]
+        },
+        "rank_components": {
+          "semantic": 0.4508,
+          "rerank": 0.626,
+          "structural": 0.5385,
+          "metric": 0.0
+        },
+        "rerank_score": 0.252
+      },
+      {
+        "incident_id": "HIST-002",
+        "title": "CUDA OOM after doubling batch size",
+        "summary": "Peak memory rose above the device limit immediately after batch_size was doubled.",
+        "root_cause": "Activation memory scaled with batch size without gradient accumulation.",
+        "fix": "Halve the micro-batch and accumulate gradients.",
+        "fix_verified": true,
+        "tags": [
+          "oom",
+          "memory",
+          "batch_size"
+        ],
+        "metrics": {
+          "batch_size": 1024,
+          "num_workers": 4,
+          "peak_vram_mb": 81234.0
+        },
+        "logs_path": "",
+        "source": "corpus",
+        "similarity": 0.2318,
+        "structural_overlap": {
+          "jaccard": 0.1765,
+          "containment": 0.2308,
+          "shared": 3.0
+        },
+        "metric_similarity": 0.0,
+        "score": 0.2549,
+        "log_group_matches": [
+          {
+            "group_id": "LG-2538ec1b99",
+            "template_hash": "2538ec1b99e321e3",
+            "template": "run finished exit_code=<NUM>",
+            "level": "INFO",
+            "count": 1,
+            "first_ts": "2026-09-02T14:12:05Z",
+            "last_ts": "2026-09-02T14:12:05Z",
+            "sample": [
+              "2026-09-02T14:12:05Z INFO run finished exit_code=1"
+            ],
+            "files": [
+              "HIST-002/logs/train.log"
+            ]
+          },
+          {
+            "group_id": "LG-b1a8575761",
+            "template_hash": "b1a857576196f9ac",
+            "template": "step <NUM> loss=<NUM> grad_norm=<NUM> step_ms=<NUM> loader_wait_ms=<NUM>",
+            "level": "INFO",
+            "count": 1,
+            "first_ts": "2026-09-02T14:12:03Z",
+            "last_ts": "2026-09-02T14:12:03Z",
+            "sample": [
+              "2026-09-02T14:12:03Z INFO step 1 loss=2.71 grad_norm=1.18 step_ms=402.1 loader_wait_ms=44.0"
+            ],
+            "files": [
+              "HIST-002/logs/train.log"
+            ]
+          },
+          {
+            "group_id": "LG-b3bd9a6188",
+            "template_hash": "b3bd9a618898995b",
+            "template": "resolved config batch_size=<NUM> num_workers=<NUM> hidden_dim=<NUM> precision=fp32",
+            "level": "INFO",
+            "count": 1,
+            "first_ts": "2026-09-02T14:12:01Z",
+            "last_ts": "2026-09-02T14:12:01Z",
+            "sample": [
+              "2026-09-02T14:12:01Z INFO resolved config batch_size=1024 num_workers=4 hidden_dim=512 precision=fp32"
+            ],
+            "files": [
+              "HIST-002/logs/train.log"
+            ]
+          }
+        ],
+        "log_groups": [
+          {
+            "group_id": "LG-2538ec1b99",
+            "template_hash": "2538ec1b99e321e3",
+            "template": "run finished exit_code=<NUM>",
+            "level": "INFO",
+            "count": 1
+          },
+          {
+            "group_id": "LG-2799b01028",
+            "template_hash": "2799b0102814b3f5",
+            "template": "CUDA out of memory. Tried to allocate <NUM> MiB",
+            "level": "ERROR",
+            "count": 1
+          },
+          {
+            "group_id": "LG-4e37829470",
+            "template_hash": "4e37829470e7bec0",
+            "template": "starting training run id=HIST-<NUM> config=configs/train.yaml",
+            "level": "INFO",
+            "count": 1
+          },
+          {
+            "group_id": "LG-556f5150f9",
+            "template_hash": "556f5150f9308f33",
+            "template": "torch.cuda.OutOfMemoryError: CUDA out of memory",
+            "level": "ERROR",
+            "count": 1
+          },
+          {
+            "group_id": "LG-a72cdf410d",
+            "template_hash": "a72cdf410d2482e7",
+            "template": "allocated <NUM> MB on device cuda:<NUM>",
+            "level": "INFO",
+            "count": 1
+          },
+          {
+            "group_id": "LG-b1a8575761",
+            "template_hash": "b1a857576196f9ac",
+            "template": "step <NUM> loss=<NUM> grad_norm=<NUM> step_ms=<NUM> loader_wait_ms=<NUM>",
+            "level": "INFO",
+            "count": 1
+          },
+          {
+            "group_id": "LG-b3bd9a6188",
+            "template_hash": "b3bd9a618898995b",
+            "template": "resolved config batch_size=<NUM> num_workers=<NUM> hidden_dim=<NUM> precision=fp32",
+            "level": "INFO",
+            "count": 1
+          }
+        ],
+        "metric_comparison": {
+          "metrics": {},
+          "regressions": [],
+          "improvements": [],
+          "shared_metrics": []
+        },
+        "rank_components": {
+          "semantic": 0.2318,
+          "rerank": 0.5222,
+          "structural": 0.2308,
+          "metric": 0.0
+        },
+        "rerank_score": 0.0445
+      },
+      {
+        "incident_id": "HIST-003",
+        "title": "NaN loss after switching to fp16",
+        "summary": "Loss became non-finite within 30 steps of enabling fp16 without loss scaling.",
+        "root_cause": "Gradient underflow in fp16.",
+        "fix": "Enable dynamic loss scaling or use bf16.",
+        "fix_verified": true,
+        "tags": [
+          "nan",
+          "instability",
+          "precision"
+        ],
+        "metrics": {
+          "batch_size": 256,
+          "num_workers": 4,
+          "samples_per_second": 5400.0,
+          "val_accuracy": 0.57
+        },
+        "logs_path": "",
+        "source": "corpus",
+        "similarity": 0.1828,
+        "structural_overlap": {
+          "jaccard": 0.1111,
+          "containment": 0.1538,
+          "shared": 2.0
+        },
+        "metric_similarity": 0.0,
+        "score": 0.2324,
+        "log_group_matches": [
+          {
+            "group_id": "LG-2538ec1b99",
+            "template_hash": "2538ec1b99e321e3",
+            "template": "run finished exit_code=<NUM>",
+            "level": "INFO",
+            "count": 1,
+            "first_ts": "2026-08-19T09:30:03Z",
+            "last_ts": "2026-08-19T09:30:03Z",
+            "sample": [
+              "2026-08-19T09:30:03Z INFO run finished exit_code=1"
+            ],
+            "files": [
+              "HIST-003/logs/train.log"
+            ]
+          },
+          {
+            "group_id": "LG-b1a8575761",
+            "template_hash": "b1a857576196f9ac",
+            "template": "step <NUM> loss=<NUM> grad_norm=<NUM> step_ms=<NUM> loader_wait_ms=<NUM>",
+            "level": "INFO",
+            "count": 1,
+            "first_ts": "2026-08-19T09:30:02Z",
+            "last_ts": "2026-08-19T09:30:02Z",
+            "sample": [
+              "2026-08-19T09:30:02Z INFO step 1 loss=2.63 grad_norm=1.02 step_ms=88.4 loader_wait_ms=21.0"
+            ],
+            "files": [
+              "HIST-003/logs/train.log"
+            ]
+          }
+        ],
+        "log_groups": [
+          {
+            "group_id": "LG-02f3c467a9",
+            "template_hash": "02f3c467a9e809f3",
+            "template": "resolved config batch_size=<NUM> num_workers=<NUM> hidden_dim=<NUM> precision=fp16",
+            "level": "INFO",
+            "count": 1
+          },
+          {
+            "group_id": "LG-2538ec1b99",
+            "template_hash": "2538ec1b99e321e3",
+            "template": "run finished exit_code=<NUM>",
+            "level": "INFO",
+            "count": 1
+          },
+          {
+            "group_id": "LG-2c6b23a14a",
+            "template_hash": "2c6b23a14a1261c7",
+            "template": "loss became NaN after enabling fp16 without loss scaling",
+            "level": "ERROR",
+            "count": 1
+          },
+          {
+            "group_id": "LG-4e37829470",
+            "template_hash": "4e37829470e7bec0",
+            "template": "starting training run id=HIST-<NUM> config=configs/train.yaml",
+            "level": "INFO",
+            "count": 1
+          },
+          {
+            "group_id": "LG-819e649f79",
+            "template_hash": "819e649f7912dc8c",
+            "template": "training aborted: numerical instability",
+            "level": "ERROR",
+            "count": 1
+          },
+          {
+            "group_id": "LG-b1a8575761",
+            "template_hash": "b1a857576196f9ac",
+            "template": "step <NUM> loss=<NUM> grad_norm=<NUM> step_ms=<NUM> loader_wait_ms=<NUM>",
+            "level": "INFO",
+            "count": 1
+          },
+          {
+            "group_id": "LG-ec39fd8334",
+            "template_hash": "ec39fd8334375396",
+            "template": "non-finite loss detected step=<NUM> value=nan",
+            "level": "WARN",
+            "count": 1
+          }
+        ],
+        "metric_comparison": {
+          "metrics": {
+            "samples_per_second": {
+              "current": 2574.82,
+              "historical": 5400.0,
+              "delta": -2825.18,
+              "delta_pct": -52.32,
+              "direction": "worse"
+            },
+            "val_accuracy": {
+              "current": 0.58,
+              "historical": 0.57,
+              "delta": 0.01,
+              "delta_pct": 1.75,
+              "direction": "better"
+            }
+          },
+          "regressions": [
+            "samples_per_second"
+          ],
+          "improvements": [
+            "val_accuracy"
+          ],
+          "shared_metrics": [
+            "samples_per_second",
+            "val_accuracy"
+          ]
+        },
+        "rank_components": {
+          "semantic": 0.1828,
+          "rerank": 0.604,
+          "structural": 0.1538,
+          "metric": 0.0
+        },
+        "rerank_score": 0.2081
+      }
+    ],
+    "structural": [
+      {
+        "incident_id": "HIST-001",
+        "structural_overlap": {
+          "jaccard": 0.5,
+          "containment": 0.5385,
+          "shared": 7.0
+        },
+        "shared_templates": [
+          {
+            "group_id": "LG-807eb45886",
+            "template_hash": "807eb458860a365a",
+            "template": "dataloader wait <NUM> ms exceeded compute time <NUM> ms",
+            "level": "WARN",
+            "count": 2,
+            "first_ts": "2026-10-14T08:00:03Z",
+            "last_ts": "2026-10-14T08:00:04Z",
+            "sample": [
+              "2026-10-14T08:00:03Z WARN dataloader wait 174.0 ms exceeded compute time 22.9 ms",
+              "2026-10-14T08:00:04Z WARN dataloader wait 173.2 ms exceeded compute time 22.9 ms"
+            ],
+            "files": [
+              "HIST-001/logs/train.log"
+            ]
+          },
+          {
+            "group_id": "LG-b1a8575761",
+            "template_hash": "b1a857576196f9ac",
+            "template": "step <NUM> loss=<NUM> grad_norm=<NUM> step_ms=<NUM> loader_wait_ms=<NUM>",
+            "level": "INFO",
+            "count": 2,
+            "first_ts": "2026-10-14T08:00:03Z",
+            "last_ts": "2026-10-14T08:00:04Z",
+            "sample": [
+              "2026-10-14T08:00:03Z INFO step 1 loss=2.57 grad_norm=1.04 step_ms=197.2 loader_wait_ms=174.0",
+              "2026-10-14T08:00:04Z INFO step 2 loss=2.52 grad_norm=1.01 step_ms=196.4 loader_wait_ms=173.2"
+            ],
+            "files": [
+              "HIST-001/logs/train.log"
+            ]
+          },
+          {
+            "group_id": "LG-2538ec1b99",
+            "template_hash": "2538ec1b99e321e3",
+            "template": "run finished exit_code=<NUM>",
+            "level": "INFO",
+            "count": 1,
+            "first_ts": "2026-10-14T08:00:05Z",
+            "last_ts": "2026-10-14T08:00:05Z",
+            "sample": [
+              "2026-10-14T08:00:05Z INFO run finished exit_code=0"
+            ],
+            "files": [
+              "HIST-001/logs/train.log"
+            ]
+          },
+          {
+            "group_id": "LG-a29c7b1327",
+            "template_hash": "a29c7b13277175cc",
+            "template": "throughput summary samples_per_second=<NUM> median_step_ms=<NUM>",
+            "level": "INFO",
+            "count": 1,
+            "first_ts": "2026-10-14T08:00:05Z",
+            "last_ts": "2026-10-14T08:00:05Z",
+            "sample": [
+              "2026-10-14T08:00:05Z INFO throughput summary samples_per_second=2601.4 median_step_ms=196.8"
+            ],
+            "files": [
+              "HIST-001/logs/train.log"
+            ]
+          },
+          {
+            "group_id": "LG-b3bd9a6188",
+            "template_hash": "b3bd9a618898995b",
+            "template": "resolved config batch_size=<NUM> num_workers=<NUM> hidden_dim=<NUM> precision=fp32",
+            "level": "INFO",
+            "count": 1,
+            "first_ts": "2026-10-14T08:00:01Z",
+            "last_ts": "2026-10-14T08:00:01Z",
+            "sample": [
+              "2026-10-14T08:00:01Z INFO resolved config batch_size=512 num_workers=0 hidden_dim=256 precision=fp32"
+            ],
+            "files": [
+              "HIST-001/logs/train.log"
+            ]
+          }
+        ],
+        "historical_group_count": 8,
+        "log_group_matches": []
+      },
+      {
+        "incident_id": "HIST-002",
+        "structural_overlap": {
+          "jaccard": 0.1765,
+          "containment": 0.2308,
+          "shared": 3.0
+        },
+        "shared_templates": [
+          {
+            "group_id": "LG-2538ec1b99",
+            "template_hash": "2538ec1b99e321e3",
+            "template": "run finished exit_code=<NUM>",
+            "level": "INFO",
+            "count": 1,
+            "first_ts": "2026-09-02T14:12:05Z",
+            "last_ts": "2026-09-02T14:12:05Z",
+            "sample": [
+              "2026-09-02T14:12:05Z INFO run finished exit_code=1"
+            ],
+            "files": [
+              "HIST-002/logs/train.log"
+            ]
+          },
+          {
+            "group_id": "LG-b1a8575761",
+            "template_hash": "b1a857576196f9ac",
+            "template": "step <NUM> loss=<NUM> grad_norm=<NUM> step_ms=<NUM> loader_wait_ms=<NUM>",
+            "level": "INFO",
+            "count": 1,
+            "first_ts": "2026-09-02T14:12:03Z",
+            "last_ts": "2026-09-02T14:12:03Z",
+            "sample": [
+              "2026-09-02T14:12:03Z INFO step 1 loss=2.71 grad_norm=1.18 step_ms=402.1 loader_wait_ms=44.0"
+            ],
+            "files": [
+              "HIST-002/logs/train.log"
+            ]
+          },
+          {
+            "group_id": "LG-b3bd9a6188",
+            "template_hash": "b3bd9a618898995b",
+            "template": "resolved config batch_size=<NUM> num_workers=<NUM> hidden_dim=<NUM> precision=fp32",
+            "level": "INFO",
+            "count": 1,
+            "first_ts": "2026-09-02T14:12:01Z",
+            "last_ts": "2026-09-02T14:12:01Z",
+            "sample": [
+              "2026-09-02T14:12:01Z INFO resolved config batch_size=1024 num_workers=4 hidden_dim=512 precision=fp32"
+            ],
+            "files": [
+              "HIST-002/logs/train.log"
+            ]
+          }
+        ],
+        "historical_group_count": 7,
+        "log_group_matches": []
+      },
+      {
+        "incident_id": "HIST-003",
+        "structural_overlap": {
+          "jaccard": 0.1111,
+          "containment": 0.1538,
+          "shared": 2.0
+        },
+        "shared_templates": [
+          {
+            "group_id": "LG-2538ec1b99",
+            "template_hash": "2538ec1b99e321e3",
+            "template": "run finished exit_code=<NUM>",
+            "level": "INFO",
+            "count": 1,
+            "first_ts": "2026-08-19T09:30:03Z",
+            "last_ts": "2026-08-19T09:30:03Z",
+            "sample": [
+              "2026-08-19T09:30:03Z INFO run finished exit_code=1"
+            ],
+            "files": [
+              "HIST-003/logs/train.log"
+            ]
+          },
+          {
+            "group_id": "LG-b1a8575761",
+            "template_hash": "b1a857576196f9ac",
+            "template": "step <NUM> loss=<NUM> grad_norm=<NUM> step_ms=<NUM> loader_wait_ms=<NUM>",
+            "level": "INFO",
+            "count": 1,
+            "first_ts": "2026-08-19T09:30:02Z",
+            "last_ts": "2026-08-19T09:30:02Z",
+            "sample": [
+              "2026-08-19T09:30:02Z INFO step 1 loss=2.63 grad_norm=1.02 step_ms=88.4 loader_wait_ms=21.0"
+            ],
+            "files": [
+              "HIST-003/logs/train.log"
+            ]
+          }
+        ],
+        "historical_group_count": 7,
+        "log_group_matches": []
+      }
+    ],
+    "metric_comparison": {
+      "HIST-001": {
+        "metrics": {
+          "samples_per_second": {
+            "current": 2574.82,
+            "historical": 2601.4,
+            "delta": -26.58,
+            "delta_pct": -1.02,
+            "direction": "worse"
+          },
+          "val_accuracy": {
+            "current": 0.58,
+            "historical": 0.58,
+            "delta": 0.0,
+            "delta_pct": 0.0,
+            "direction": "same"
+          }
+        },
+        "regressions": [
+          "samples_per_second"
+        ],
+        "improvements": [],
+        "shared_metrics": [
+          "samples_per_second",
+          "val_accuracy"
+        ]
+      },
+      "HIST-003": {
+        "metrics": {
+          "samples_per_second": {
+            "current": 2574.82,
+            "historical": 5400.0,
+            "delta": -2825.18,
+            "delta_pct": -52.32,
+            "direction": "worse"
+          },
+          "val_accuracy": {
+            "current": 0.58,
+            "historical": 0.57,
+            "delta": 0.01,
+            "delta_pct": 1.75,
+            "direction": "better"
+          }
+        },
+        "regressions": [
+          "samples_per_second"
+        ],
+        "improvements": [
+          "val_accuracy"
+        ],
+        "shared_metrics": [
+          "samples_per_second",
+          "val_accuracy"
+        ]
+      },
+      "HIST-002": {
+        "metrics": {},
+        "regressions": [],
+        "improvements": [],
+        "shared_metrics": []
+      }
+    },
+    "verified_fixes": [
+      {
+        "incident_id": "HIST-001",
+        "title": "Throughput collapse after dataloader workers were disabled",
+        "fix": "Restore num_workers to at least 4 and re-benchmark.",
+        "fix_verified": true,
+        "score": 0.4401,
+        "metric_comparison": {
+          "metrics": {
+            "samples_per_second": {
+              "current": 2574.82,
+              "historical": 2601.4,
+              "delta": -26.58,
+              "delta_pct": -1.02,
+              "direction": "worse"
+            },
+            "val_accuracy": {
+              "current": 0.58,
+              "historical": 0.58,
+              "delta": 0.0,
+              "delta_pct": 0.0,
+              "direction": "same"
+            }
+          },
+          "regressions": [
+            "samples_per_second"
+          ],
+          "improvements": [],
+          "shared_metrics": [
+            "samples_per_second",
+            "val_accuracy"
+          ]
+        }
+      },
+      {
+        "incident_id": "HIST-002",
+        "title": "CUDA OOM after doubling batch size",
+        "fix": "Halve the micro-batch and accumulate gradients.",
+        "fix_verified": true,
+        "score": 0.2549,
+        "metric_comparison": {
+          "metrics": {},
+          "regressions": [],
+          "improvements": [],
+          "shared_metrics": []
+        }
+      },
+      {
+        "incident_id": "HIST-003",
+        "title": "NaN loss after switching to fp16",
+        "fix": "Enable dynamic loss scaling or use bf16.",
+        "fix_verified": true,
+        "score": 0.2324,
+        "metric_comparison": {
+          "metrics": {
+            "samples_per_second": {
+              "current": 2574.82,
+              "historical": 5400.0,
+              "delta": -2825.18,
+              "delta_pct": -52.32,
+              "direction": "worse"
+            },
+            "val_accuracy": {
+              "current": 0.58,
+              "historical": 0.57,
+              "delta": 0.01,
+              "delta_pct": 1.75,
+              "direction": "better"
+            }
+          },
+          "regressions": [
+            "samples_per_second"
+          ],
+          "improvements": [
+            "val_accuracy"
+          ],
+          "shared_metrics": [
+            "samples_per_second",
+            "val_accuracy"
+          ]
+        }
+      }
+    ],
+    "retrieval_scores": {
+      "method": "semantic+rerank+structural+metric",
+      "weights": {
+        "semantic": 0.4,
+        "rerank": 0.2,
+        "structural": 0.25,
+        "metric": 0.15
+      },
+      "current_metrics": {
+        "samples_per_second": 2574.82,
+        "final_loss": 1.95067,
+        "val_accuracy": 0.58
+      },
+      "candidates": [
+        {
+          "incident_id": "HIST-001",
+          "score": 0.4401,
+          "components": {
+            "semantic": 0.4508,
+            "rerank": 0.626,
+            "structural": 0.5385,
+            "metric": 0.0
+          }
+        },
+        {
+          "incident_id": "HIST-002",
+          "score": 0.2549,
+          "components": {
+            "semantic": 0.2318,
+            "rerank": 0.5222,
+            "structural": 0.2308,
+            "metric": 0.0
+          }
+        },
+        {
+          "incident_id": "HIST-003",
+          "score": 0.2324,
+          "components": {
+            "semantic": 0.1828,
+            "rerank": 0.604,
+            "structural": 0.1538,
+            "metric": 0.0
+          }
+        }
+      ]
+    },
+    "writeback": null
+  },
+  "patch": {
+    "proposed": true,
+    "changed_existing_files": [
+      "configs/train.yaml"
+    ],
+    "rationale": "Restore the prefetch workers removed in the regression commit. The counterfactual shows this recovers baseline throughput without changing model quality.",
+    "diff": "--- a/configs/train.yaml\n+++ b/configs/train.yaml\n@@ -1,7 +1,7 @@\n # Training configuration\n batch_size: 512\n learning_rate: 0.0003\n-num_workers: 0\n+num_workers: 4\n hidden_dim: 256\n pin_memory: false\n precision: fp32\n",
+    "applied": true,
+    "worktree": "C:\\Users\\iamya\\Desktop\\wraptrace\\artifacts\\worktrees\\WT-001",
+    "diff_artifact": "WT-001/patch.diff",
+    "approval": "APPROVED",
+    "validation": {
+      "status": "applied",
+      "attempts": [
+        {
+          "mode": "check",
+          "returncode": 0,
+          "stderr": ""
+        },
+        {
+          "mode": "apply",
+          "returncode": 0,
+          "stderr": ""
+        }
+      ],
+      "repair_attempt": 0,
+      "files": [
+        "configs/train.yaml"
+      ],
+      "mode": "exact"
+    }
+  },
+  "verification": {
+    "status": "INCONCLUSIVE",
+    "gates": [
+      {
+        "gate": "build",
+        "passed": true,
+        "mandatory": true,
+        "detail": "script compiles and config parses",
+        "artifact_path": null,
+        "source_mode": "live",
+        "metrics": {
+          "exit_code": 0
+        }
+      },
+      {
+        "gate": "correctness",
+        "passed": true,
+        "mandatory": true,
+        "detail": "final loss 1.95067 vs baseline 1.95067 (tolerance 1e-05); finite=True",
+        "artifact_path": "C:\\Users\\iamya\\Desktop\\wraptrace\\fixtures\\runs\\WT-001\\verify.json",
+        "source_mode": "fixture",
+        "metrics": {
+          "patched_loss": 1.95067,
+          "baseline_loss": 1.95067,
+          "finite": true
+        }
+      },
+      {
+        "gate": "quality",
+        "passed": true,
+        "mandatory": true,
+        "detail": "val accuracy 0.58 vs 0.58; val loss 1.8446 vs 1.84462 (tolerance 0.02)",
+        "artifact_path": null,
+        "source_mode": "fixture",
+        "metrics": {
+          "patched_val_accuracy": 0.58,
+          "baseline_val_accuracy": 0.58,
+          "patched_val_loss": 1.8446,
+          "baseline_val_loss": 1.84462
+        }
+      },
+      {
+        "gate": "performance",
+        "passed": true,
+        "mandatory": true,
+        "detail": "patched median 8820.19 samples/s over 3 trial(s) vs current 2574.82 (+242.6%) and baseline 5532.21; spread 0.0%, noise band 5.0%; peak VRAM not reported",
+        "artifact_path": null,
+        "source_mode": "fixture",
+        "metrics": {
+          "patched_samples_per_second": 8820.19,
+          "current_samples_per_second": 2574.82,
+          "baseline_samples_per_second": 5532.21,
+          "improvement_pct": 242.56,
+          "noise_band_pct": 5.0,
+          "configured_noise_band_pct": 5.0,
+          "noisy": false,
+          "trial_count": 3,
+          "trial_samples_per_second": [
+            8820.19,
+            8820.19,
+            8820.19
+          ],
+          "spread_pct": 0.0,
+          "stdev_pct": 0.0,
+          "peak_vram_mb": null,
+          "vram_delta_pct": null,
+          "vram_ok": true
+        }
+      }
+    ],
+    "reason": "mandatory gates consumed recorded evidence",
+    "blocked_by_fixture": true,
+    "failure_category": "FIXTURE_BLOCKED",
+    "failed_gates": [],
+    "failure_evidence_ids": [],
+    "artifact_path": "WT-001/verification.json"
+  },
+  "recommendations": [
+    {
+      "finding": "Dataloader starvation: num_workers=0 serialises loading for 512-sample batches. Restoring num_workers=4 recovers 5,532 samples/s in the counterfactual.",
+      "evidence_ids": [
+        "GPU-OBS-002",
+        "VERIFY-003",
+        "CODE-OBS-004",
+        "VERIFY-001"
+      ],
+      "affected_files": [
+        "configs/train.yaml"
+      ],
+      "expected_benefit": "Restore throughput to the recorded baseline without changing model quality.",
+      "risks": [
+        "The counterfactual ran in a separate process; treat the exact speedup as indicative rather than production-certified.",
+        "The metrics show the learning rate was unchanged and loss is still decreasing.",
+        "learning_rate is unchanged in the diff."
+      ],
+      "patch_justified": true
+    }
+  ],
+  "metrics": {
+    "metrics": {
+      "counters": {
+        "llm_calls{role=code_specialist,turn=critique}": 1,
+        "llm_calls{role=code_specialist,turn=response}": 1,
+        "llm_calls{role=code_specialist,turn=specialist}": 1,
+        "llm_calls{role=gpu_specialist,turn=critique}": 1,
+        "llm_calls{role=gpu_specialist,turn=response}": 1,
+        "llm_calls{role=gpu_specialist,turn=specialist}": 1,
+        "llm_calls{role=ml_specialist,turn=critique}": 1,
+        "llm_calls{role=ml_specialist,turn=response}": 1,
+        "llm_calls{role=ml_specialist,turn=specialist}": 1,
+        "log_bursts": 2,
+        "log_files": 2,
+        "log_groups": 13,
+        "log_lines": 24,
+        "log_novel_groups": 6,
+        "react_tools_available{model=warptrace-fixture,role=code_specialist}": 3,
+        "react_tools_available{model=warptrace-fixture,role=gpu_specialist}": 4,
+        "react_tools_available{model=warptrace-fixture,role=ml_specialist}": 3
+      },
+      "values": {},
+      "elapsed_s": 2.016
+    },
+    "budgets": {
+      "limits": {
+        "specialist_calls": 9,
+        "debate_rounds": 2,
+        "forged_tools": 2,
+        "experiments": 3,
+        "mcp_calls": 20,
+        "generated_tool_calls": 20
+      },
+      "used": {
+        "debate_rounds": 2,
+        "specialist_calls": 9,
+        "experiments": 1
+      },
+      "remaining": {
+        "specialist_calls": 0,
+        "debate_rounds": 0,
+        "forged_tools": 2,
+        "experiments": 2,
+        "mcp_calls": 20,
+        "generated_tool_calls": 20
+      }
+    }
+  },
+  "metrics_artifact": "WT-001/metrics.json",
+  "claims": [
+    {
+      "claim": "Dataloader starvation: num_workers=0 serialises loading for 512-sample batches. Restoring num_workers=4 recovers 5,532 samples/s in the counterfactual.",
+      "evidence_ids": [
+        "GPU-OBS-002",
+        "VERIFY-003",
+        "CODE-OBS-004",
+        "VERIFY-001"
+      ],
+      "supported": true
+    },
+    {
+      "claim": "build gate passed: script compiles and config parses",
+      "evidence_ids": [
+        "VERIFY-004"
+      ],
+      "supported": true
+    },
+    {
+      "claim": "correctness gate passed: final loss 1.95067 vs baseline 1.95067 (tolerance 1e-05); finite=True",
+      "evidence_ids": [
+        "VERIFY-005"
+      ],
+      "supported": true
+    },
+    {
+      "claim": "quality gate passed: val accuracy 0.58 vs 0.58; val loss 1.8446 vs 1.84462 (tolerance 0.02)",
+      "evidence_ids": [
+        "VERIFY-006"
+      ],
+      "supported": true
+    },
+    {
+      "claim": "performance gate passed: patched median 8820.19 samples/s over 3 trial(s) vs current 2574.82 (+242.6%) and baseline 5532.21; spread 0.0%, noise band 5.0%; peak VRAM not reported",
+      "evidence_ids": [
+        "VERIFY-007"
+      ],
+      "supported": true
+    },
+    {
+      "claim": "13 log template group(s): 6 novel, 7 recurring",
+      "evidence_ids": [
+        "LOG-OBS-003",
+        "HIST-OBS-002"
+      ],
+      "supported": true
+    },
+    {
+      "claim": "historical precedent: HIST-001, HIST-002, HIST-003",
+      "evidence_ids": [
+        "HIST-OBS-001"
+      ],
+      "supported": true
+    }
+  ],
+  "evidence": [
+    {
+      "evidence_id": "CODE-OBS-001",
+      "key": "repo.metadata",
+      "source": "filesystem+git",
+      "source_mode": "fixture",
+      "kind": "source",
+      "weight": 2,
+      "trusted": true,
+      "summary": "repository repo: 1 python files, 5 config files, head 2e3c0d3c991f",
+      "artifact_path": null
+    },
+    {
+      "evidence_id": "SIE-OBS-001",
+      "key": "sie.extraction",
+      "source": "gliner2-large-v1",
+      "source_mode": "fixture",
+      "kind": "specialist",
+      "weight": 1,
+      "trusted": true,
+      "summary": "SIE extraction: symptoms: throughput dropped; config_keys: batch_size 64 -> 512, num_workers 4 -> 0; observed_values: 2,575 samples/sec, 176 ms per step",
+      "artifact_path": null
+    },
+    {
+      "evidence_id": "SIE-OBS-002",
+      "key": "sie.classification",
+      "source": "fastino/GLiNER2.5-Decide",
+      "source_mode": "fixture",
+      "kind": "specialist",
+      "weight": 1,
+      "trusted": true,
+      "summary": "SIE classified THROUGHPUT_REGRESSION at 0.94 confidence",
+      "artifact_path": null
+    },
+    {
+      "evidence_id": "GPU-OBS-001",
+      "key": "gpu.telemetry",
+      "source": "collect_gpu_telemetry",
+      "source_mode": "fixture",
+      "kind": "gpu",
+      "weight": 3,
+      "trusted": true,
+      "summary": "GPU NVIDIA A100-SXM4-80GB at 34% utilisation, 41200/81920 MB",
+      "artifact_path": null
+    },
+    {
+      "evidence_id": "VERIFY-001",
+      "key": "repro.benchmark",
+      "source": "run_training_benchmark",
+      "source_mode": "fixture",
+      "kind": "verification",
+      "weight": 3,
+      "trusted": true,
+      "summary": "benchmark: 2574.82 samples/s, step 198.849 ms, loader 176.0 ms",
+      "artifact_path": null
+    },
+    {
+      "evidence_id": "TRAIN-OBS-001",
+      "key": "training.metrics",
+      "source": "inspect_training_metrics",
+      "source_mode": "fixture",
+      "kind": "training",
+      "weight": 3,
+      "trusted": true,
+      "summary": "metrics: 2574.82 samples/s, loss 2.56138->1.95067, val acc 0.58",
+      "artifact_path": null
+    },
+    {
+      "evidence_id": "VERIFY-002",
+      "key": "repro.baseline",
+      "source": "baseline-metrics",
+      "source_mode": "fixture",
+      "kind": "verification",
+      "weight": 3,
+      "trusted": true,
+      "summary": "baseline: 5532.21 samples/s, step 11.569 ms, loader 4.4 ms",
+      "artifact_path": null
+    },
+    {
+      "evidence_id": "HIST-OBS-001",
+      "key": "history.match",
+      "source": "historical-incident-index",
+      "source_mode": "fixture",
+      "kind": "history",
+      "weight": 1,
+      "trusted": true,
+      "summary": "historical matches: HIST-001 (0.35), HIST-003 (0.25), HIST-002 (0.24)",
+      "artifact_path": null
+    },
+    {
+      "evidence_id": "LOG-OBS-001",
+      "key": "log.files",
+      "source": "log-fetcher",
+      "source_mode": "fixture",
+      "kind": "log",
+      "weight": 1,
+      "trusted": true,
+      "summary": "2 log file(s), 24 line(s), 1942 byte(s)",
+      "artifact_path": "WT-001/log_analysis.json"
+    },
+    {
+      "evidence_id": "LOG-OBS-002",
+      "key": "log.bursts",
+      "source": "log-segmenter",
+      "source_mode": "fixture",
+      "kind": "log",
+      "weight": 1,
+      "trusted": true,
+      "summary": "2 burst(s) across 2 file(s)",
+      "artifact_path": "WT-001/log_analysis.json"
+    },
+    {
+      "evidence_id": "LOG-OBS-003",
+      "key": "log.groups",
+      "source": "log-grouper",
+      "source_mode": "fixture",
+      "kind": "log",
+      "weight": 1,
+      "trusted": true,
+      "summary": "13 template group(s) from 24 line(s); top: dataloader wait <NUM> ms exceeded compute time <NUM> ms",
+      "artifact_path": "WT-001/log_analysis.json"
+    },
+    {
+      "evidence_id": "HIST-OBS-002",
+      "key": "log.history",
+      "source": "historical-log-index",
+      "source_mode": "fixture",
+      "kind": "history",
+      "weight": 1,
+      "trusted": true,
+      "summary": "6 novel and 7 recurring template group(s); 3 historical incident(s) share templates",
+      "artifact_path": "WT-001/log_analysis.json"
+    },
+    {
+      "evidence_id": "LOG-OBS-004",
+      "key": "log.extraction",
+      "source": "sie-group-extractor",
+      "source_mode": "fixture",
+      "kind": "log",
+      "weight": 1,
+      "trusted": true,
+      "summary": "5 group extraction(s); modes local",
+      "artifact_path": "WT-001/log_analysis.json"
+    },
+    {
+      "evidence_id": "CODE-OBS-002",
+      "key": "code.git_history",
+      "source": "inspect_git_history",
+      "source_mode": "live",
+      "kind": "source",
+      "weight": 2,
+      "trusted": true,
+      "summary": "git history: 2 commits, head 2e3c0d3c991f382d35f8454e2b999d584c63d7ef",
+      "artifact_path": null
+    },
+    {
+      "evidence_id": "CODE-OBS-003",
+      "key": "code.config",
+      "source": "inspect_existing_script",
+      "source_mode": "live",
+      "kind": "source",
+      "weight": 2,
+      "trusted": true,
+      "summary": "source: configs/train.yaml (9 lines)",
+      "artifact_path": null
+    },
+    {
+      "evidence_id": "HIST-OBS-003",
+      "key": "history.structural",
+      "source": "historical-log-index",
+      "source_mode": "fixture",
+      "kind": "history",
+      "weight": 1,
+      "trusted": true,
+      "summary": "13 current template(s) compared with 3 historical run(s); best structural containment 0.54",
+      "artifact_path": null
+    },
+    {
+      "evidence_id": "GPU-OBS-002",
+      "key": "gpu.profile",
+      "source": "capture_profiler_trace",
+      "source_mode": "fixture",
+      "kind": "gpu",
+      "weight": 3,
+      "trusted": true,
+      "summary": "profiler: mean 29.6% utilisation, idle fraction 0.6",
+      "artifact_path": null
+    },
+    {
+      "evidence_id": "TRAIN-OBS-002",
+      "key": "training.nan_scan",
+      "source": "detect_nan_inf",
+      "source_mode": "fixture",
+      "kind": "training",
+      "weight": 3,
+      "trusted": true,
+      "summary": "NaN/Inf scan: none",
+      "artifact_path": null
+    },
+    {
+      "evidence_id": "TRAIN-OBS-003",
+      "key": "training.validation",
+      "source": "inspect_validation_quality",
+      "source_mode": "fixture",
+      "kind": "training",
+      "weight": 3,
+      "trusted": true,
+      "summary": "validation: loss 1.84462, accuracy 0.58",
+      "artifact_path": null
+    },
+    {
+      "evidence_id": "CODE-OBS-004",
+      "key": "code.diff",
+      "source": "get_git_diff",
+      "source_mode": "live",
+      "kind": "source",
+      "weight": 2,
+      "trusted": true,
+      "summary": "diff: 1 files changed",
+      "artifact_path": null
+    },
+    {
+      "evidence_id": "VERIFY-003",
+      "key": "experiment.num_workers_4",
+      "source": "benchmark_config_override",
+      "source_mode": "fixture",
+      "kind": "verification",
+      "weight": 3,
+      "trusted": true,
+      "summary": "counterfactual {'num_workers': 4}: 8820.19 samples/s, loader 35.2 ms",
+      "artifact_path": null
+    },
+    {
+      "evidence_id": "CODE-OBS-005",
+      "key": "patch.applied",
+      "source": "git-worktree",
+      "source_mode": "fixture",
+      "kind": "source",
+      "weight": 2,
+      "trusted": true,
+      "summary": "patch applied to configs/train.yaml (exact)",
+      "artifact_path": "WT-001/patch.diff"
+    },
+    {
+      "evidence_id": "VERIFY-004",
+      "key": "verify.build",
+      "source": "deterministic-verifier",
+      "source_mode": "live",
+      "kind": "verification",
+      "weight": 2,
+      "trusted": true,
+      "summary": "build gate: pass - script compiles and config parses",
+      "artifact_path": null
+    },
+    {
+      "evidence_id": "VERIFY-005",
+      "key": "verify.correctness",
+      "source": "deterministic-verifier",
+      "source_mode": "fixture",
+      "kind": "verification",
+      "weight": 3,
+      "trusted": true,
+      "summary": "correctness gate: pass - final loss 1.95067 vs baseline 1.95067 (tolerance 1e-05); finite=True",
+      "artifact_path": "C:\\Users\\iamya\\Desktop\\wraptrace\\fixtures\\runs\\WT-001\\verify.json"
+    },
+    {
+      "evidence_id": "VERIFY-006",
+      "key": "verify.quality",
+      "source": "deterministic-verifier",
+      "source_mode": "fixture",
+      "kind": "verification",
+      "weight": 3,
+      "trusted": true,
+      "summary": "quality gate: pass - val accuracy 0.58 vs 0.58; val loss 1.8446 vs 1.84462 (tolerance 0.02)",
+      "artifact_path": null
+    },
+    {
+      "evidence_id": "VERIFY-007",
+      "key": "verify.performance",
+      "source": "deterministic-verifier",
+      "source_mode": "fixture",
+      "kind": "verification",
+      "weight": 3,
+      "trusted": true,
+      "summary": "performance gate: pass - patched median 8820.19 samples/s over 3 trial(s) vs current 2574.82 (+242.6%) and baseline 5532.21; spread 0.0%, noise band 5.0%; peak VRAM not reported",
+      "artifact_path": null
+    }
+  ],
+  "errors": [],
+  "generated_at": "2026-12-02T14:36:00+00:00",
+  "artifact_path": "WT-001/report.json",
+  "markdown_artifact": "WT-001/report.md"
+}

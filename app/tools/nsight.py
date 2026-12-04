@@ -1,71 +1,157 @@
-"""Nsight Systems (``nsys``) and Nsight Compute (``ncu``) profiling runners.
+"""Nsight Systems and Nsight Compute adapters.
 
-Every run executes both profilers when available and stores raw reports under
-``artifacts/<run_id>/`` alongside parsed summaries for the SQL profile store.
-When ``nsys`` or ``ncu`` is missing or the host lacks a CUDA GPU, the runner
-returns a structured ``unavailable`` status without fabricating metrics.
+Discovery, command construction and output parsing are deterministic and
+testable. A missing binary is reported as ``unavailable``; a run is only
+recorded when the profiler produced parseable evidence.
 """
 
 from __future__ import annotations
 
 import csv
 import io
-import json
 import re
 import shutil
+import sqlite3
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
-from app.config.providers import LayerMode
-from app.config.settings import Settings
-from app.evidence.artifacts import FileArtifactStore
+from app.evidence.profile_db import ProfileDatabase, compare_profiles, normalise_phase
+from app.models.errors import PolicyViolation
 from app.tools.policy import PathPolicy
 
-_WINDOWS_NSIGHT_ROOT = Path("C:/Program Files/NVIDIA Corporation")
+_ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+_NSYS_TIME_ROW = re.compile(
+    r"^\s*[0-9.]+\s+([0-9]+(?:\.[0-9]+)?)\s+([0-9]+)\s+",
+    re.MULTILINE,
+)
+_NCU_LABELS = {
+    "sm_throughput_percent": r"(?:Compute\s*\(SM\)\s*Throughput|SM\s*Throughput)",
+    "dram_throughput_percent": r"(?:Memory\s*Throughput|DRAM\s*Throughput)",
+    "occupancy_percent": r"(?:Achieved\s*Occupancy|Occupancy)",
+    "duration_ms": r"(?:Duration|Kernel\s*Time)",
+}
+_SHELL_METACHARACTERS = re.compile(r"[;&|<>`$]|\$\(|&&|\|\|")
 
 
-def find_nsight_binary(tool: str, configured: str = "") -> str | None:
-    """Locate ``nsys`` or ``ncu`` binary, checking PATH and standard Windows installs."""
-    if configured and Path(configured).is_file():
-        return str(Path(configured))
-
-    candidates = [tool, f"{tool}.exe", f"{tool}.bat"] if tool in {"nsys", "ncu"} else [tool]
-    for candidate in candidates:
-        resolved = shutil.which(candidate)
-        if resolved:
-            return resolved
-
-    if _WINDOWS_NSIGHT_ROOT.is_dir():
-        if tool == "ncu":
-            matches = sorted(_WINDOWS_NSIGHT_ROOT.glob("Nsight Compute */ncu.bat"), reverse=True)
-            if matches:
-                return str(matches[0])
-        elif tool == "nsys":
-            matches = sorted(
-                _WINDOWS_NSIGHT_ROOT.glob("Nsight Systems */target-windows-x64/nsys.exe"),
-                reverse=True,
-            )
-            if matches:
-                return str(matches[0])
-    return None
+def _tail(text: str, limit: int = 4000) -> str:
+    return text[-limit:] if text else ""
 
 
-def _command_argv(command: str, policy: PathPolicy, *, max_steps: int | None = None) -> list[str]:
-    PathPolicy.validate_command(command)
-    tokens = PathPolicy.command_argv(command)
-    policy.require_existing(tokens[1])
-    argv = [sys.executable, *tokens[1:]]
-    if max_steps is not None and "--max-steps" not in argv:
-        argv.extend(["--max-steps", str(max(1, max_steps))])
-    return argv
+def find_nsight_binary(
+    configured: str | None = None,
+    configured_path: str | None = None,
+) -> str | None:
+    if configured in {"nsys", "ncu"}:
+        return _find_tool(configured_path or "", configured)
+    return _find_tool(configured, "nsys")
 
 
-def _to_float(raw: Any) -> float | None:
-    if raw is None:
+def find_ncu_binary(
+    configured: str | None = None,
+    configured_path: str | None = None,
+) -> str | None:
+    if configured in {"nsys", "ncu"}:
+        return _find_tool(configured_path or "", configured)
+    return _find_tool(configured, "ncu")
+
+
+def _find_tool(configured: str | None, name: str) -> str | None:
+    if configured and configured.strip():
+        candidate = Path(configured.strip()).expanduser()
+        if candidate.is_file():
+            return str(candidate)
+        return shutil.which(configured.strip())
+    return shutil.which(name) or shutil.which(f"{name}.exe")
+
+
+def _validate_target_argv(repo_root: Path, argv: list[str]) -> list[str]:
+    if not argv:
+        raise PolicyViolation("empty profiling target")
+    for token in argv:
+        if not isinstance(token, str) or not token:
+            raise PolicyViolation("profiling target arguments must be non-empty strings")
+        if _SHELL_METACHARACTERS.search(token):
+            raise PolicyViolation(f"profiling target contains shell metacharacters: {token!r}")
+
+    root = repo_root.resolve()
+    target = Path(argv[0])
+    candidate = target if target.is_absolute() else (root / target).resolve()
+    if not candidate.is_relative_to(root):
+        raise PolicyViolation(f"profiling target is outside the repository: {argv[0]}")
+    if not candidate.is_file():
+        raise PolicyViolation(f"profiling target does not exist: {argv[0]}")
+    return [str(candidate), *argv[1:]]
+
+
+def resolve_target_argv(
+    repo_root: Path,
+    *,
+    training_command: str | None,
+    target_argv: list[str] | None,
+) -> list[str]:
+    if target_argv:
+        return _validate_target_argv(repo_root, list(target_argv))
+    if not training_command:
+        raise PolicyViolation("no profiling target was supplied for this run")
+
+    PathPolicy.validate_command(training_command)
+    tokens = PathPolicy.command_argv(training_command)
+    script = (repo_root / tokens[1]).resolve()
+    if not script.is_file():
+        raise PolicyViolation(f"training script does not exist: {tokens[1]}")
+    return [sys.executable, str(script), *tokens[2:]]
+
+
+def parse_nsys_summary(text: str) -> dict[str, Any]:
+    clean = _ANSI.sub("", text or "")
+    kernel_time_ns: float | None = None
+    kernel_count: int | None = None
+    for match in _NSYS_TIME_ROW.finditer(clean):
+        kernel_time_ns = float(match.group(1))
+        kernel_count = int(match.group(2))
+        break
+    if kernel_time_ns is None:
+        return {}
+    return {
+        "kernel_time_ns": kernel_time_ns,
+        "kernel_time_ms": round(kernel_time_ns / 1_000_000, 6),
+        "kernel_count": kernel_count,
+    }
+
+
+def parse_ncu_summary(text: str) -> dict[str, Any]:
+    clean = _ANSI.sub("", text or "")
+    summary: dict[str, Any] = {}
+    for key, label in _NCU_LABELS.items():
+        match = re.search(
+            rf"{label}[^\n]*?([0-9]+(?:\.[0-9]+)?)\s*(%|ms|us|ns)?",
+            clean,
+            re.I,
+        )
+        if not match:
+            continue
+        value = float(match.group(1))
+        unit = (match.group(2) or "").lower()
+        if key == "duration_ms":
+            if unit == "us":
+                value = value / 1000
+            elif unit == "ns":
+                value = value / 1_000_000
+            elif unit == "s":
+                value = value * 1000
+            summary[key] = round(value, 6)
+        else:
+            summary[key] = value
+    return summary
+
+
+def _to_float(value: Any) -> float | None:
+    if value is None:
         return None
-    text = str(raw).strip().replace(",", "").rstrip("%")
+    text = str(value).strip().replace(",", "").rstrip("%")
     if not text:
         return None
     try:
@@ -77,7 +163,7 @@ def _to_float(raw: Any) -> float | None:
 def parse_nsys_stats_csv(text: str) -> dict[str, Any]:
     """Parse ``nsys stats --format csv`` or ``cuda_gpu_kern_sum`` output."""
     rows: list[dict[str, Any]] = []
-    reader = csv.DictReader(io.StringIO(text.strip()))
+    reader = csv.DictReader(io.StringIO((text or "").strip()))
     total_ns = 0.0
     for row in reader:
         name = (
@@ -98,7 +184,11 @@ def parse_nsys_stats_csv(text: str) -> dict[str, Any]:
             {
                 "name": name,
                 "time_pct": time_pct,
-                "total_time_ms": round(total_time_ns / 1e6, 4) if total_time_ns is not None else None,
+                "total_time_ms": (
+                    round(total_time_ns / 1e6, 4)
+                    if total_time_ns is not None
+                    else None
+                ),
                 "avg_time_us": round(avg_ns / 1e3, 4) if avg_ns is not None else None,
                 "instances": int(instances) if instances is not None else None,
             }
@@ -114,14 +204,13 @@ def parse_nsys_stats_csv(text: str) -> dict[str, Any]:
 
 def parse_nsys_text_summary(text: str) -> dict[str, Any]:
     """Fallback parser for ``nsys profile --stats=true`` stdout tables."""
-    # Columns: Time (%) | Total Time (ns) | Instances | Avg | Med | Min | Max | StdDev | Name
     pattern = re.compile(
         r"^\s*(\d+(?:\.\d+)?)\s+([\d,]+)\s+(\d+)\s+([\d,.]+)\s+"
         r"(?:[\d,.]+\s+){4}(.+?)\s*$"
     )
     rows: list[dict[str, Any]] = []
     total_ns = 0.0
-    for line in text.splitlines():
+    for line in (text or "").splitlines():
         match = pattern.match(line)
         if not match:
             continue
@@ -150,7 +239,11 @@ def parse_nsys_text_summary(text: str) -> dict[str, Any]:
 
 def parse_ncu_csv(text: str) -> dict[str, Any]:
     """Parse ``ncu --csv`` output into per-kernel and aggregate hardware metrics."""
-    lines = [line for line in text.splitlines() if line.strip() and not line.startswith("==")]
+    lines = [
+        line
+        for line in (text or "").splitlines()
+        if line.strip() and not line.startswith("==")
+    ]
     if not lines:
         return {"kernel_count": 0, "kernels": []}
 
@@ -180,322 +273,348 @@ def parse_ncu_csv(text: str) -> dict[str, Any]:
     kernels = list(by_kernel.values())[:10]
     return {
         "kernel_count": len(by_kernel),
-        "avg_sm_throughput_pct": round(sum(sm_values) / len(sm_values), 2) if sm_values else None,
-        "avg_dram_throughput_pct": round(sum(dram_values) / len(dram_values), 2) if dram_values else None,
-        "avg_occupancy_pct": round(sum(occ_values) / len(occ_values), 2) if occ_values else None,
+        "avg_sm_throughput_pct": (
+            round(sum(sm_values) / len(sm_values), 2) if sm_values else None
+        ),
+        "avg_dram_throughput_pct": (
+            round(sum(dram_values) / len(dram_values), 2) if dram_values else None
+        ),
+        "avg_occupancy_pct": (
+            round(sum(occ_values) / len(occ_values), 2) if occ_values else None
+        ),
         "kernels": kernels,
     }
 
 
-def _load_fixture(fixture_root: Path, run_id: str, filename: str) -> dict[str, Any] | None:
-    path = fixture_root / "runs" / run_id / filename
-    if not path.is_file():
-        return None
-    try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
-    except json.JSONDecodeError:
-        return None
-    return payload if isinstance(payload, dict) else None
-
-
-def _has_nvidia_gpu() -> bool:
-    executable = shutil.which("nvidia-smi")
-    if not executable:
-        return False
-    try:
-        completed = subprocess.run(
-            [executable, "-L"],
-            capture_output=True,
-            text=True,
-            stdin=subprocess.DEVNULL,
-            timeout=5,
-            check=False,
-        )
-    except (OSError, subprocess.SubprocessError):
-        return False
-    return completed.returncode == 0 and bool(completed.stdout.strip())
-
-
-def _run_bounded(cmd: list[str], *, cwd: Path, timeout_s: float) -> tuple[int | None, str, str, bool]:
-    """Run ``cmd`` and terminate its process tree if it exceeds ``timeout_s``."""
-    proc = subprocess.Popen(
-        cmd,
-        cwd=str(cwd),
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-    )
-    try:
-        stdout, stderr = proc.communicate(timeout=timeout_s)
-        return proc.returncode, stdout or "", stderr or "", False
-    except subprocess.TimeoutExpired:
-        if sys.platform == "win32":
-            subprocess.run(
-                ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
-                capture_output=True,
-                check=False,
-            )
-        else:
-            proc.kill()
-        try:
-            stdout, stderr = proc.communicate(timeout=5)
-        except subprocess.TimeoutExpired:
-            stdout, stderr = "", ""
-        return None, stdout or "", stderr or "", True
-
-
 def run_nsys(
     *,
-    run_id: str,
-    phase: str,
-    cwd: Path,
-    command: str | None,
-    policy: PathPolicy,
-    artifacts: FileArtifactStore,
-    settings: Settings,
-    mode: LayerMode,
     target_argv: list[str] | None = None,
+    repo_root: Path | None = None,
+    output_dir: Path | None = None,
+    configured_path: str | None = None,
+    timeout_s: float = 30.0,
+    run_id: str | None = None,
+    phase: str | None = None,
+    cwd: Path | None = None,
+    command: str | None = None,
+    policy: Any = None,
+    artifacts: Any = None,
+    settings: Any = None,
+    mode: Any = None,
 ) -> dict[str, Any]:
-    """Execute ``nsys`` (or replay its fixture) and return structured summary."""
-    if mode is LayerMode.FIXTURE:
-        recorded = _load_fixture(settings.fixture_root, run_id, f"nsys_{phase}.json")
-        if recorded is None and phase == "current":
-            recorded = _load_fixture(settings.fixture_root, run_id, "nsys.json")
-        if recorded is None:
-            return {
-                "status": "unavailable",
-                "tool": "nsys",
-                "phase": phase,
-                "reason": "no nsys fixture recorded for this run",
-            }
-        return {**recorded, "tool": "nsys", "phase": phase, "source_mode": "fixture"}
+    meta: dict[str, Any] = {}
+    if run_id is not None:
+        meta["run_id"] = run_id
+    if phase is not None:
+        meta["tool"] = "nsys"
+        meta["phase"] = phase
+    if settings is not None:
+        if configured_path is None:
+            configured_path = getattr(settings, "nsys_path", None)
+        timeout_s = float(getattr(settings, "nsight_timeout_s", timeout_s))
+    effective_cwd = repo_root or cwd or Path.cwd()
+
+    binary = find_nsight_binary(configured_path)
+    if binary is None:
+        return {
+            "status": "unavailable",
+            "reason": "nsys is not available on this host",
+            "measured": False,
+            **meta,
+        }
 
     if target_argv is None:
         if not command:
-            return {"status": "unavailable", "tool": "nsys", "phase": phase, "reason": "no training command"}
+            return {
+                "status": "unavailable",
+                "reason": "no training command",
+                "measured": False,
+                **meta,
+            }
         try:
-            resolved_argv = _command_argv(command, policy, max_steps=min(5, settings.max_benchmark_steps))
-        except Exception as exc:  # noqa: BLE001
-            return {"status": "unavailable", "tool": "nsys", "phase": phase, "reason": str(exc)}
+            target_argv = resolve_target_argv(
+                effective_cwd, training_command=command, target_argv=None
+            )
+        except PolicyViolation as exc:
+            return {
+                "status": "unavailable",
+                "reason": str(exc),
+                "measured": False,
+                **meta,
+            }
+
+    if output_dir is None:
+        if artifacts is not None and run_id is not None:
+            base = Path(
+                str(artifacts.path_for(f"{run_id}/nsight/{phase or 'current'}_nsys"))
+            )
+            out_dir = base.parent
+        else:
+            out_dir = effective_cwd / "artifacts" / "nsight"
     else:
-        resolved_argv = list(target_argv)
+        out_dir = output_dir
 
-    binary = find_nsight_binary("nsys", settings.nsys_path)
-    if not binary:
-        return {
-            "status": "unavailable",
-            "tool": "nsys",
-            "phase": phase,
-            "reason": "nsys binary is not installed on this host",
-        }
-    if not _has_nvidia_gpu():
-        return {
-            "status": "unavailable",
-            "tool": "nsys",
-            "phase": phase,
-            "reason": "no NVIDIA GPU detected by nvidia-smi",
-        }
-
-    out_prefix = Path(artifacts.path_for(f"{run_id}/nsight/{phase}_nsys"))
-    out_prefix.parent.mkdir(parents=True, exist_ok=True)
-    cmd = [
+    out_dir.mkdir(parents=True, exist_ok=True)
+    prefix = out_dir / "nsys-profile"
+    argv = [
         binary,
         "profile",
-        "--trace=cuda",
-        "--sample=none",
-        "--cpuctxsw=none",
-        "--stats=true",
         "--force-overwrite=true",
+        "--stats=true",
         "-o",
-        str(out_prefix),
-        *resolved_argv,
+        str(prefix),
+        *target_argv,
     ]
+    started = time.monotonic()
     try:
-        returncode, stdout, stderr, timed_out = _run_bounded(
-            cmd,
-            cwd=cwd,
-            timeout_s=settings.nsight_timeout_s,
+        completed = subprocess.run(
+            argv,
+            cwd=str(effective_cwd),
+            capture_output=True,
+            text=True,
+            timeout=max(1.0, min(float(timeout_s), 900.0)),
+            check=False,
         )
-    except OSError as exc:
-        return {"status": "unavailable", "tool": "nsys", "phase": phase, "reason": str(exc)}
-
-    if timed_out:
-        return {"status": "timeout", "tool": "nsys", "phase": phase, "reason": "nsys timed out"}
-
-    raw_ref = artifacts.write_text(
-        run_id,
-        f"nsight/{phase}_nsys_stdout.txt",
-        f"EXIT {returncode}\n{stdout}\n--- STDERR ---\n{stderr}",
-    )
-    if returncode != 0:
+    except subprocess.TimeoutExpired:
         return {
-            "status": "failed",
-            "tool": "nsys",
-            "phase": phase,
-            "exit_code": returncode,
-            "reason": (stderr or stdout).strip()[:500],
-            "artifact_path": raw_ref,
+            "status": "timeout",
+            "reason": "nsys exceeded the profiling time budget",
+            "measured": False,
+            **meta,
+        }
+    except OSError as exc:
+        return {
+            "status": "unavailable",
+            "reason": f"nsys could not be started: {exc}",
+            "measured": False,
+            **meta,
         }
 
-    summary = parse_nsys_text_summary(stdout)
-    json_ref = artifacts.write_json(run_id, f"nsight/{phase}_nsys.json", summary)
+    elapsed = round(time.monotonic() - started, 2)
+    summary = parse_nsys_summary(completed.stdout + "\n" + completed.stderr)
+    artifact = prefix.with_suffix(".nsys-rep")
+    ok = completed.returncode == 0 and bool(summary)
     return {
-        "status": "ok",
-        "tool": "nsys",
-        "phase": phase,
+        "status": "ok" if ok else "failed",
+        "reason": None if ok else "nsys produced no parseable kernel summary",
         "summary": summary,
-        "artifact_path": json_ref,
-        "raw_artifact_path": raw_ref,
-        "source_mode": "live",
+        "artifact_path": str(artifact) if artifact.is_file() else None,
+        "command": argv,
+        "exit_code": completed.returncode,
+        "elapsed_s": elapsed,
+        "stdout_tail": _tail(completed.stdout),
+        "stderr_tail": _tail(completed.stderr),
+        "measured": True,
+        **meta,
     }
 
 
 def run_ncu(
     *,
-    run_id: str,
-    phase: str,
-    cwd: Path,
-    command: str | None,
-    policy: PathPolicy,
-    artifacts: FileArtifactStore,
-    settings: Settings,
-    mode: LayerMode,
     target_argv: list[str] | None = None,
+    repo_root: Path | None = None,
+    output_dir: Path | None = None,
+    configured_path: str | None = None,
+    timeout_s: float = 30.0,
+    run_id: str | None = None,
+    phase: str | None = None,
+    cwd: Path | None = None,
+    command: str | None = None,
+    policy: Any = None,
+    artifacts: Any = None,
+    settings: Any = None,
+    mode: Any = None,
 ) -> dict[str, Any]:
-    """Execute ``ncu`` (or replay its fixture) and return structured summary."""
-    if mode is LayerMode.FIXTURE:
-        recorded = _load_fixture(settings.fixture_root, run_id, f"ncu_{phase}.json")
-        if recorded is None and phase == "current":
-            recorded = _load_fixture(settings.fixture_root, run_id, "ncu.json")
-        if recorded is None:
-            return {
-                "status": "unavailable",
-                "tool": "ncu",
-                "phase": phase,
-                "reason": "no ncu fixture recorded for this run",
-            }
-        return {**recorded, "tool": "ncu", "phase": phase, "source_mode": "fixture"}
+    meta: dict[str, Any] = {}
+    if run_id is not None:
+        meta["run_id"] = run_id
+    if phase is not None:
+        meta["tool"] = "ncu"
+        meta["phase"] = phase
+    if settings is not None:
+        if configured_path is None:
+            configured_path = getattr(settings, "ncu_path", None)
+        timeout_s = float(getattr(settings, "nsight_timeout_s", timeout_s))
+    effective_cwd = repo_root or cwd or Path.cwd()
+
+    binary = find_ncu_binary(configured_path)
+    if binary is None:
+        return {
+            "status": "unavailable",
+            "reason": "ncu is not available on this host",
+            "measured": False,
+            **meta,
+        }
 
     if target_argv is None:
         if not command:
-            return {"status": "unavailable", "tool": "ncu", "phase": phase, "reason": "no training command"}
+            return {
+                "status": "unavailable",
+                "reason": "no training command",
+                "measured": False,
+                **meta,
+            }
         try:
-            resolved_argv = _command_argv(command, policy, max_steps=min(2, settings.max_benchmark_steps))
-        except Exception as exc:  # noqa: BLE001
-            return {"status": "unavailable", "tool": "ncu", "phase": phase, "reason": str(exc)}
+            target_argv = resolve_target_argv(
+                effective_cwd, training_command=command, target_argv=None
+            )
+        except PolicyViolation as exc:
+            return {
+                "status": "unavailable",
+                "reason": str(exc),
+                "measured": False,
+                **meta,
+            }
+
+    if output_dir is None:
+        if artifacts is not None and run_id is not None:
+            base = Path(
+                str(artifacts.path_for(f"{run_id}/nsight/{phase or 'current'}_ncu"))
+            )
+            out_dir = base.parent
+        else:
+            out_dir = effective_cwd / "artifacts" / "nsight"
     else:
-        resolved_argv = list(target_argv)
+        out_dir = output_dir
 
-    binary = find_nsight_binary("ncu", settings.ncu_path)
-    if not binary:
-        return {
-            "status": "unavailable",
-            "tool": "ncu",
-            "phase": phase,
-            "reason": "ncu binary is not installed on this host",
-        }
-    if not _has_nvidia_gpu():
-        return {
-            "status": "unavailable",
-            "tool": "ncu",
-            "phase": phase,
-            "reason": "no NVIDIA GPU detected by nvidia-smi",
-        }
-
-    cmd = [
+    out_dir.mkdir(parents=True, exist_ok=True)
+    report = out_dir / "ncu-profile"
+    argv = [
         binary,
-        "--csv",
+        "--target-processes",
+        "all",
         "--set",
         "basic",
-        "--launch-count",
-        "10",
-        *resolved_argv,
+        "--force-overwrite",
+        "--export",
+        str(report),
+        *target_argv,
     ]
+    started = time.monotonic()
     try:
-        returncode, stdout, stderr, timed_out = _run_bounded(
-            cmd,
-            cwd=cwd,
-            timeout_s=settings.nsight_timeout_s,
+        completed = subprocess.run(
+            argv,
+            cwd=str(effective_cwd),
+            capture_output=True,
+            text=True,
+            timeout=max(1.0, min(float(timeout_s), 900.0)),
+            check=False,
         )
-    except OSError as exc:
-        return {"status": "unavailable", "tool": "ncu", "phase": phase, "reason": str(exc)}
-
-    if timed_out:
-        return {"status": "timeout", "tool": "ncu", "phase": phase, "reason": "ncu timed out"}
-
-    raw_ref = artifacts.write_text(
-        run_id,
-        f"nsight/{phase}_ncu.csv",
-        stdout or stderr,
-    )
-    if returncode != 0:
+    except subprocess.TimeoutExpired:
         return {
-            "status": "failed",
-            "tool": "ncu",
-            "phase": phase,
-            "exit_code": returncode,
-            "reason": (stderr or stdout).strip()[:500],
-            "artifact_path": raw_ref,
+            "status": "timeout",
+            "reason": "ncu exceeded the profiling time budget",
+            "measured": False,
+            **meta,
+        }
+    except OSError as exc:
+        return {
+            "status": "unavailable",
+            "reason": f"ncu could not be started: {exc}",
+            "measured": False,
+            **meta,
         }
 
-    summary = parse_ncu_csv(stdout)
-    json_ref = artifacts.write_json(run_id, f"nsight/{phase}_ncu.json", summary)
+    elapsed = round(time.monotonic() - started, 2)
+    summary = parse_ncu_summary(completed.stdout + "\n" + completed.stderr)
+    artifact = report.with_suffix(".ncu-rep")
+    ok = completed.returncode == 0 and bool(summary)
     return {
-        "status": "ok",
-        "tool": "ncu",
-        "phase": phase,
+        "status": "ok" if ok else "failed",
+        "reason": None if ok else "ncu produced no parseable counter summary",
         "summary": summary,
-        "artifact_path": json_ref,
-        "raw_artifact_path": raw_ref,
-        "source_mode": "live",
+        "artifact_path": str(artifact) if artifact.is_file() else None,
+        "command": argv,
+        "exit_code": completed.returncode,
+        "elapsed_s": elapsed,
+        "stdout_tail": _tail(completed.stdout),
+        "stderr_tail": _tail(completed.stderr),
+        "measured": True,
+        **meta,
     }
 
 
-def profile_nsight_pair(
+def profile_target(
     *,
+    tool: str,
     run_id: str,
     phase: str,
-    cwd: Path,
-    command: str | None,
-    policy: PathPolicy,
-    artifacts: FileArtifactStore,
-    settings: Settings,
-    mode: LayerMode,
-    target_argv: list[str] | None = None,
+    target_argv: list[str],
+    repo_root: Path,
+    output_dir: Path,
+    db_path: Path | None,
+    configured_path: str | None = None,
+    timeout_s: float = 30.0,
 ) -> dict[str, Any]:
-    """Run both ``nsys`` and ``ncu`` for a single execution phase."""
-    nsys_result = run_nsys(
-        run_id=run_id,
-        phase=phase,
-        cwd=cwd,
-        command=command,
-        policy=policy,
-        artifacts=artifacts,
-        settings=settings,
-        mode=mode,
-        target_argv=target_argv,
-    )
-    ncu_result = run_ncu(
-        run_id=run_id,
-        phase=phase,
-        cwd=cwd,
-        command=command,
-        policy=policy,
-        artifacts=artifacts,
-        settings=settings,
-        mode=mode,
-        target_argv=target_argv,
-    )
-    return {"nsys": nsys_result, "ncu": ncu_result}
+    normalised_tool = tool.strip().lower()
+    if normalised_tool not in {"nsys", "ncu"}:
+        return {"status": "invalid", "reason": f"unsupported profiler: {tool}"}
+    normalised_phase = normalise_phase(phase)
+    output_dir = output_dir / normalised_tool
+    if normalised_tool == "nsys":
+        result = run_nsys(
+            target_argv=target_argv,
+            repo_root=repo_root,
+            output_dir=output_dir,
+            configured_path=configured_path,
+            timeout_s=timeout_s,
+        )
+    else:
+        result = run_ncu(
+            target_argv=target_argv,
+            repo_root=repo_root,
+            output_dir=output_dir,
+            configured_path=configured_path,
+            timeout_s=timeout_s,
+        )
+
+    payload = {
+        **result,
+        "run_id": run_id,
+        "phase": normalised_phase,
+        "tool": normalised_tool,
+        "source": f"{normalised_tool}-cli",
+    }
+    if db_path is None or result.get("status") != "ok":
+        return payload
+
+    try:
+        db = ProfileDatabase(db_path)
+        db.record(run_id, normalised_phase, f"{normalised_tool}-cli", payload)
+        current = db.latest(run_id, "current")
+        patched = db.latest(run_id, "patched")
+        if current and patched:
+            comparison = compare_profiles(
+                current.payload,
+                patched.payload,
+                current_source=current.source,
+                patched_source=patched.source,
+            )
+            db.record_comparison(run_id, comparison)
+            payload["comparison"] = comparison
+    except (OSError, ValueError, sqlite3.Error) as exc:
+        payload["profile_db_warning"] = f"{type(exc).__name__}: {exc}"
+    return payload
+
+
+def profile_nsight_pair(**kwargs: Any) -> dict[str, Any]:
+    return {
+        "nsys": run_nsys(**kwargs),
+        "ncu": run_ncu(**kwargs),
+    }
 
 
 __all__ = [
+    "find_ncu_binary",
     "find_nsight_binary",
     "parse_ncu_csv",
+    "parse_ncu_summary",
     "parse_nsys_stats_csv",
+    "parse_nsys_summary",
     "parse_nsys_text_summary",
     "profile_nsight_pair",
+    "profile_target",
+    "resolve_target_argv",
     "run_ncu",
     "run_nsys",
 ]

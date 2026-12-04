@@ -1,0 +1,557 @@
+﻿[
+    {
+        "key":  "repo.metadata",
+        "message":  "CODE-OBS-001 repository repo: 1 python files, 5 config files, head 2e3c0d3c991f",
+        "node":  "evidence",
+        "run_id":  "WT-001",
+        "ts":  "2026-12-02T14:35:58+00:00",
+        "weight":  2
+    },
+    {
+        "message":  "input accepted",
+        "node":  "intake",
+        "ok":  true,
+        "run_id":  "WT-001",
+        "ts":  "2026-12-02T14:35:58+00:00"
+    },
+    {
+        "log_provided":  false,
+        "message":  "redacted 0 span(s) in the incident text",
+        "node":  "preprocess_logs",
+        "run_id":  "WT-001",
+        "ts":  "2026-12-02T14:35:58+00:00"
+    },
+    {
+        "key":  "sie.extraction",
+        "message":  "SIE-OBS-001 SIE extraction: symptoms: throughput dropped; config_keys: batch_size 64 -\u003e 512, num_workers 4 -\u003e 0; observed_values: 2,575 samples/sec, 176 ms per step",
+        "node":  "evidence",
+        "run_id":  "WT-001",
+        "ts":  "2026-12-02T14:35:58+00:00",
+        "weight":  1
+    },
+    {
+        "config_keys":  [
+                            "batch_size 64 -\u003e 512",
+                            "num_workers 4 -\u003e 0"
+                        ],
+        "message":  "extracted 9 entities",
+        "node":  "extract_incident",
+        "run_id":  "WT-001",
+        "ts":  "2026-12-02T14:35:58+00:00"
+    },
+    {
+        "key":  "sie.classification",
+        "message":  "SIE-OBS-002 SIE classified THROUGHPUT_REGRESSION at 0.94 confidence",
+        "node":  "evidence",
+        "run_id":  "WT-001",
+        "ts":  "2026-12-02T14:35:58+00:00",
+        "weight":  1
+    },
+    {
+        "confidence":  0.94,
+        "incident_type":  "THROUGHPUT_REGRESSION",
+        "message":  "THROUGHPUT_REGRESSION (0.94)",
+        "needs_human":  false,
+        "node":  "classify_incident",
+        "run_id":  "WT-001",
+        "ts":  "2026-12-02T14:35:58+00:00"
+    },
+    {
+        "branches":  [
+                         "HISTORICAL_SEARCH",
+                         "GPU_DIAGNOSTICS",
+                         "TRAINING_DIAGNOSTICS",
+                         "SOURCE_INSPECTION"
+                     ],
+        "human_review":  false,
+        "message":  "THROUGHPUT_REGRESSION routes to HISTORICAL_SEARCH, GPU_DIAGNOSTICS, TRAINING_DIAGNOSTICS, SOURCE_INSPECTION",
+        "node":  "route_incident",
+        "run_id":  "WT-001",
+        "ts":  "2026-12-02T14:35:58+00:00"
+    },
+    {
+        "message":  "collect_gpu_telemetry -\u003e ok",
+        "node":  "tool",
+        "run_id":  "WT-001",
+        "tool":  "collect_gpu_telemetry",
+        "ts":  "2026-12-02T14:35:58+00:00"
+    },
+    {
+        "message":  "run_training_benchmark -\u003e ok",
+        "node":  "tool",
+        "run_id":  "WT-001",
+        "tool":  "run_training_benchmark",
+        "ts":  "2026-12-02T14:35:58+00:00"
+    },
+    {
+        "message":  "inspect_training_metrics -\u003e ok",
+        "node":  "tool",
+        "run_id":  "WT-001",
+        "tool":  "inspect_training_metrics",
+        "ts":  "2026-12-02T14:35:58+00:00"
+    },
+    {
+        "key":  "gpu.telemetry",
+        "message":  "GPU-OBS-001 GPU NVIDIA A100-SXM4-80GB at 34% utilisation, 41200/81920 MB",
+        "node":  "evidence",
+        "run_id":  "WT-001",
+        "ts":  "2026-12-02T14:35:58+00:00",
+        "weight":  3
+    },
+    {
+        "key":  "repro.benchmark",
+        "message":  "VERIFY-001 benchmark: 2574.82 samples/s, step 198.849 ms, loader 176.0 ms",
+        "node":  "evidence",
+        "run_id":  "WT-001",
+        "ts":  "2026-12-02T14:35:58+00:00",
+        "weight":  3
+    },
+    {
+        "key":  "training.metrics",
+        "message":  "TRAIN-OBS-001 metrics: 2574.82 samples/s, loss 2.56138-\u003e1.95067, val acc 0.58",
+        "node":  "evidence",
+        "run_id":  "WT-001",
+        "ts":  "2026-12-02T14:35:58+00:00",
+        "weight":  3
+    },
+    {
+        "message":  "GPU 34% utilised",
+        "node":  "gpu_diagnostics",
+        "run_id":  "WT-001",
+        "ts":  "2026-12-02T14:35:58+00:00"
+    },
+    {
+        "message":  "loss 2.56138 -\u003e 1.95067, val acc 0.58",
+        "node":  "training_diagnostics",
+        "run_id":  "WT-001",
+        "ts":  "2026-12-02T14:35:58+00:00"
+    },
+    {
+        "key":  "repro.baseline",
+        "message":  "VERIFY-002 baseline: 5532.21 samples/s, step 11.569 ms, loader 4.4 ms",
+        "node":  "evidence",
+        "run_id":  "WT-001",
+        "ts":  "2026-12-02T14:35:58+00:00",
+        "weight":  3
+    },
+    {
+        "comparison":  {
+                           "baseline_loader_wait_ms":  4.4,
+                           "baseline_samples_per_second":  5532.21,
+                           "current_loader_wait_ms":  176.0,
+                           "current_samples_per_second":  2574.82,
+                           "regression_detected":  true,
+                           "throughput_delta_pct":  -53.46,
+                           "throughput_ratio":  0.4654
+                       },
+        "message":  "throughput -53.46% vs baseline",
+        "node":  "reproduce_incident",
+        "run_id":  "WT-001",
+        "ts":  "2026-12-02T14:35:58+00:00"
+    },
+    {
+        "key":  "history.match",
+        "message":  "HIST-OBS-001 historical matches: HIST-001 (0.35), HIST-003 (0.25), HIST-002 (0.24)",
+        "node":  "evidence",
+        "run_id":  "WT-001",
+        "ts":  "2026-12-02T14:35:58+00:00",
+        "weight":  1
+    },
+    {
+        "matches":  [
+                        "HIST-001",
+                        "HIST-003",
+                        "HIST-002"
+                    ],
+        "message":  "3 historical incident(s) retrieved",
+        "node":  "retrieve_history",
+        "run_id":  "WT-001",
+        "ts":  "2026-12-02T14:35:58+00:00",
+        "verified_fixes":  3
+    },
+    {
+        "key":  "log.files",
+        "message":  "LOG-OBS-001 2 log file(s), 24 line(s), 1942 byte(s)",
+        "node":  "evidence",
+        "run_id":  "WT-001",
+        "ts":  "2026-12-02T14:35:58+00:00",
+        "weight":  1
+    },
+    {
+        "key":  "log.bursts",
+        "message":  "LOG-OBS-002 2 burst(s) across 2 file(s)",
+        "node":  "evidence",
+        "run_id":  "WT-001",
+        "ts":  "2026-12-02T14:35:58+00:00",
+        "weight":  1
+    },
+    {
+        "key":  "log.groups",
+        "message":  "LOG-OBS-003 13 template group(s) from 24 line(s); top: dataloader wait \u003cNUM\u003e ms exceeded compute time \u003cNUM\u003e ms",
+        "node":  "evidence",
+        "run_id":  "WT-001",
+        "ts":  "2026-12-02T14:35:58+00:00",
+        "weight":  1
+    },
+    {
+        "key":  "log.history",
+        "message":  "HIST-OBS-002 6 novel and 7 recurring template group(s); 3 historical incident(s) share templates",
+        "node":  "evidence",
+        "run_id":  "WT-001",
+        "ts":  "2026-12-02T14:35:58+00:00",
+        "weight":  1
+    },
+    {
+        "key":  "log.extraction",
+        "message":  "LOG-OBS-004 5 group extraction(s); modes local",
+        "node":  "evidence",
+        "run_id":  "WT-001",
+        "ts":  "2026-12-02T14:35:58+00:00",
+        "weight":  1
+    },
+    {
+        "bursts":  2,
+        "files":  2,
+        "groups":  13,
+        "message":  "2 file(s), 2 burst(s), 13 group(s), 6 novel",
+        "node":  "analyze_logs",
+        "novel":  6,
+        "run_id":  "WT-001",
+        "ts":  "2026-12-02T14:35:58+00:00"
+    },
+    {
+        "message":  "inspect_git_history -\u003e ok",
+        "node":  "tool",
+        "run_id":  "WT-001",
+        "tool":  "inspect_git_history",
+        "ts":  "2026-12-02T14:35:59+00:00"
+    },
+    {
+        "key":  "code.git_history",
+        "message":  "CODE-OBS-002 git history: 2 commits, head 2e3c0d3c991f382d35f8454e2b999d584c63d7ef",
+        "node":  "evidence",
+        "run_id":  "WT-001",
+        "ts":  "2026-12-02T14:35:59+00:00",
+        "weight":  2
+    },
+    {
+        "message":  "inspect_existing_script -\u003e ok",
+        "node":  "tool",
+        "run_id":  "WT-001",
+        "tool":  "inspect_existing_script",
+        "ts":  "2026-12-02T14:35:59+00:00"
+    },
+    {
+        "key":  "code.config",
+        "message":  "CODE-OBS-003 source: configs/train.yaml (9 lines)",
+        "node":  "evidence",
+        "run_id":  "WT-001",
+        "ts":  "2026-12-02T14:35:59+00:00",
+        "weight":  2
+    },
+    {
+        "message":  "inspected 1 config file(s) and 2 commit(s)",
+        "node":  "source_inspection",
+        "run_id":  "WT-001",
+        "ts":  "2026-12-02T14:35:59+00:00"
+    },
+    {
+        "message":  "debate opened with three specialists",
+        "node":  "debate_entry",
+        "run_id":  "WT-001",
+        "ts":  "2026-12-02T14:35:59+00:00"
+    },
+    {
+        "key":  "history.structural",
+        "message":  "HIST-OBS-003 13 current template(s) compared with 3 historical run(s); best structural containment 0.54",
+        "node":  "evidence",
+        "run_id":  "WT-001",
+        "ts":  "2026-12-02T14:35:59+00:00",
+        "weight":  1
+    },
+    {
+        "matches":  [
+                        "HIST-001",
+                        "HIST-002",
+                        "HIST-003"
+                    ],
+        "message":  "13 current template(s) compared with 3 historical run(s); best structural containment 0.54",
+        "node":  "debate_entry",
+        "run_id":  "WT-001",
+        "ts":  "2026-12-02T14:35:59+00:00",
+        "verified_fixes":  3
+    },
+    {
+        "key":  "gpu.profile",
+        "message":  "GPU-OBS-002 profiler: mean 29.6% utilisation, idle fraction 0.6",
+        "node":  "evidence",
+        "run_id":  "WT-001",
+        "ts":  "2026-12-02T14:35:59+00:00",
+        "weight":  3
+    },
+    {
+        "key":  "training.nan_scan",
+        "message":  "TRAIN-OBS-002 NaN/Inf scan: none",
+        "node":  "evidence",
+        "run_id":  "WT-001",
+        "ts":  "2026-12-02T14:35:59+00:00",
+        "weight":  3
+    },
+    {
+        "agent":  "gpu_specialist",
+        "message":  "gpu_specialist produced 2 hypothesis(es) in round 1",
+        "node":  "gpu_specialist",
+        "round":  1,
+        "run_id":  "WT-001",
+        "ts":  "2026-12-02T14:35:59+00:00"
+    },
+    {
+        "key":  "training.validation",
+        "message":  "TRAIN-OBS-003 validation: loss 1.84462, accuracy 0.58",
+        "node":  "evidence",
+        "run_id":  "WT-001",
+        "ts":  "2026-12-02T14:35:59+00:00",
+        "weight":  3
+    },
+    {
+        "agent":  "ml_specialist",
+        "message":  "ml_specialist produced 2 hypothesis(es) in round 1",
+        "node":  "ml_specialist",
+        "round":  1,
+        "run_id":  "WT-001",
+        "ts":  "2026-12-02T14:35:59+00:00"
+    },
+    {
+        "key":  "code.diff",
+        "message":  "CODE-OBS-004 diff: 1 files changed",
+        "node":  "evidence",
+        "run_id":  "WT-001",
+        "ts":  "2026-12-02T14:35:59+00:00",
+        "weight":  2
+    },
+    {
+        "agent":  "code_specialist",
+        "message":  "code_specialist produced 2 hypothesis(es) in round 1",
+        "node":  "code_specialist",
+        "round":  1,
+        "run_id":  "WT-001",
+        "ts":  "2026-12-02T14:35:59+00:00"
+    },
+    {
+        "message":  "6 hypotheses, 1 dissent item(s)",
+        "node":  "aggregate_opinions",
+        "run_id":  "WT-001",
+        "supported":  4,
+        "ts":  "2026-12-02T14:35:59+00:00"
+    },
+    {
+        "message":  "advancing to debate round 2",
+        "node":  "increment_round",
+        "round":  2,
+        "run_id":  "WT-001",
+        "ts":  "2026-12-02T14:35:59+00:00"
+    },
+    {
+        "agent":  "gpu_specialist",
+        "grounded":  2,
+        "message":  "gpu_specialist filed 2 critique(s) in round 2",
+        "node":  "cross_agent_critique",
+        "round":  2,
+        "run_id":  "WT-001",
+        "ts":  "2026-12-02T14:35:59+00:00"
+    },
+    {
+        "agent":  "ml_specialist",
+        "grounded":  2,
+        "message":  "ml_specialist filed 2 critique(s) in round 2",
+        "node":  "cross_agent_critique",
+        "round":  2,
+        "run_id":  "WT-001",
+        "ts":  "2026-12-02T14:35:59+00:00"
+    },
+    {
+        "agent":  "code_specialist",
+        "grounded":  2,
+        "message":  "code_specialist filed 2 critique(s) in round 2",
+        "node":  "cross_agent_critique",
+        "round":  2,
+        "run_id":  "WT-001",
+        "ts":  "2026-12-02T14:35:59+00:00"
+    },
+    {
+        "accepted":  1,
+        "agent":  "gpu_specialist",
+        "message":  "gpu_specialist answered 2 critique(s) and revised its hypotheses",
+        "node":  "specialist_response",
+        "rejected":  0,
+        "round":  2,
+        "run_id":  "WT-001",
+        "ts":  "2026-12-02T14:35:59+00:00"
+    },
+    {
+        "accepted":  0,
+        "agent":  "ml_specialist",
+        "message":  "ml_specialist answered 2 critique(s) and revised its hypotheses",
+        "node":  "specialist_response",
+        "rejected":  2,
+        "round":  2,
+        "run_id":  "WT-001",
+        "ts":  "2026-12-02T14:35:59+00:00"
+    },
+    {
+        "accepted":  2,
+        "agent":  "code_specialist",
+        "message":  "code_specialist answered 2 critique(s) and revised its hypotheses",
+        "node":  "specialist_response",
+        "rejected":  0,
+        "round":  2,
+        "run_id":  "WT-001",
+        "ts":  "2026-12-02T14:35:59+00:00"
+    },
+    {
+        "message":  "3 hypotheses, 2 dissent item(s)",
+        "node":  "aggregate_opinions",
+        "run_id":  "WT-001",
+        "supported":  3,
+        "ts":  "2026-12-02T14:35:59+00:00"
+    },
+    {
+        "message":  "QUALIFIED_CONSENSUS: EXPERIMENT",
+        "next_action":  "EXPERIMENT",
+        "node":  "consensus_round",
+        "run_id":  "WT-001",
+        "status":  "QUALIFIED_CONSENSUS",
+        "support_weight":  11,
+        "ts":  "2026-12-02T14:35:59+00:00"
+    },
+    {
+        "message":  "benchmark_config_override -\u003e ok",
+        "node":  "tool",
+        "run_id":  "WT-001",
+        "tool":  "benchmark_config_override",
+        "ts":  "2026-12-02T14:35:59+00:00"
+    },
+    {
+        "key":  "experiment.num_workers_4",
+        "message":  "VERIFY-003 counterfactual {\u0027num_workers\u0027: 4}: 8820.19 samples/s, loader 35.2 ms",
+        "node":  "evidence",
+        "run_id":  "WT-001",
+        "ts":  "2026-12-02T14:35:59+00:00",
+        "weight":  3
+    },
+    {
+        "message":  "benchmark_config_override -\u003e ok",
+        "node":  "run_experiment",
+        "overrides":  {
+                          "num_workers":  4
+                      },
+        "run_id":  "WT-001",
+        "samples_per_second":  8820.19,
+        "ts":  "2026-12-02T14:35:59+00:00"
+    },
+    {
+        "message":  "QUALIFIED_CONSENSUS: PROPOSE_PATCH",
+        "next_action":  "PROPOSE_PATCH",
+        "node":  "consensus_round",
+        "run_id":  "WT-001",
+        "status":  "QUALIFIED_CONSENSUS",
+        "support_weight":  11,
+        "ts":  "2026-12-02T14:35:59+00:00"
+    },
+    {
+        "message":  "debate closed: QUALIFIED_CONSENSUS -\u003e PROPOSE_PATCH",
+        "node":  "debate_exit",
+        "run_id":  "WT-001",
+        "ts":  "2026-12-02T14:35:59+00:00"
+    },
+    {
+        "consensus":  "QUALIFIED_CONSENSUS",
+        "decision":  "PROPOSE_PATCH",
+        "message":  "repair decision: PROPOSE_PATCH",
+        "node":  "recommend",
+        "run_id":  "WT-001",
+        "ts":  "2026-12-02T14:35:59+00:00"
+    },
+    {
+        "artifact":  "WT-001/patch.diff",
+        "files":  [
+                      "configs/train.yaml"
+                  ],
+        "message":  "patch proposed for configs/train.yaml",
+        "node":  "patch_proposal",
+        "run_id":  "WT-001",
+        "ts":  "2026-12-02T14:35:59+00:00"
+    },
+    {
+        "message":  "auto-approved (approval_required=false)",
+        "node":  "approval_gate",
+        "run_id":  "WT-001",
+        "ts":  "2026-12-02T14:35:59+00:00"
+    },
+    {
+        "key":  "patch.applied",
+        "message":  "CODE-OBS-005 patch applied to configs/train.yaml (exact)",
+        "node":  "evidence",
+        "run_id":  "WT-001",
+        "ts":  "2026-12-02T14:35:59+00:00",
+        "weight":  2
+    },
+    {
+        "message":  "patch applied in worktree WT-001 (exact)",
+        "mode":  "exact",
+        "node":  "apply_patch",
+        "repair_attempt":  0,
+        "run_id":  "WT-001",
+        "ts":  "2026-12-02T14:35:59+00:00",
+        "worktree":  "C:\\Users\\iamya\\Desktop\\wraptrace\\artifacts\\worktrees\\WT-001"
+    },
+    {
+        "key":  "verify.build",
+        "message":  "VERIFY-004 build gate: pass - script compiles and config parses",
+        "node":  "evidence",
+        "run_id":  "WT-001",
+        "ts":  "2026-12-02T14:36:00+00:00",
+        "weight":  2
+    },
+    {
+        "key":  "verify.correctness",
+        "message":  "VERIFY-005 correctness gate: pass - final loss 1.95067 vs baseline 1.95067 (tolerance 1e-05); finite=True",
+        "node":  "evidence",
+        "run_id":  "WT-001",
+        "ts":  "2026-12-02T14:36:00+00:00",
+        "weight":  3
+    },
+    {
+        "key":  "verify.quality",
+        "message":  "VERIFY-006 quality gate: pass - val accuracy 0.58 vs 0.58; val loss 1.8446 vs 1.84462 (tolerance 0.02)",
+        "node":  "evidence",
+        "run_id":  "WT-001",
+        "ts":  "2026-12-02T14:36:00+00:00",
+        "weight":  3
+    },
+    {
+        "key":  "verify.performance",
+        "message":  "VERIFY-007 performance gate: pass - patched median 8820.19 samples/s over 3 trial(s) vs current 2574.82 (+242.6%) and baseline 5532.21; spread 0.0%, noise band 5.0%; peak VRAM not reported",
+        "node":  "evidence",
+        "run_id":  "WT-001",
+        "ts":  "2026-12-02T14:36:00+00:00",
+        "weight":  3
+    },
+    {
+        "blocked_by_fixture":  true,
+        "message":  "verdict INCONCLUSIVE (0 failed gate(s))",
+        "node":  "verify",
+        "run_id":  "WT-001",
+        "status":  "INCONCLUSIVE",
+        "ts":  "2026-12-02T14:36:00+00:00"
+    },
+    {
+        "artifact":  "WT-001/report.json",
+        "markdown":  "WT-001/report.md",
+        "message":  "report complete: inconclusive (fixture mode)",
+        "node":  "final_report",
+        "run_id":  "WT-001",
+        "status":  "inconclusive",
+        "ts":  "2026-12-02T14:36:00+00:00"
+    }
+]

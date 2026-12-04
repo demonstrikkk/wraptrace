@@ -227,12 +227,16 @@ def validate_response_drafts(
 
 
 def _safe_tool(tool: BaseTool) -> BaseTool:
-    """Wrap a tool so policy/fixture errors become structured tool results for the LLM."""
+    """Turn tool errors into structured results the ReAct loop can observe.
+
+    A policy violation or fixture miss is data for the agent, not a reason to
+    abort the entire debate round with a traceback.
+    """
 
     def _call(**kwargs: Any) -> Any:
         try:
             return tool.invoke(kwargs)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001 - report the failure to the model
             return {
                 "status": "error",
                 "tool": tool.name,

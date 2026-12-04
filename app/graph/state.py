@@ -168,8 +168,11 @@ class WarpTraceState(TypedDict, total=False):
     recommendations: list[dict[str, Any]]
     repair_decision: str
     candidate_patch: dict[str, Any] | None
+    candidate_sha256: str | None
+    candidate_repo_snapshot: dict[str, Any] | None
     patch_rationale: str | None
     patch_validation: dict[str, Any]
+    patch_lifecycle_state: str | None
     approval_status: str | None
     approval_request: dict[str, Any] | None
     worktree_id: str | None
@@ -178,8 +181,9 @@ class WarpTraceState(TypedDict, total=False):
     patched_nsight: dict[str, Any]
     patched_profile_id: str | None
     profile_comparison: dict[str, Any]
-    promoted_to_repo: bool
-    promotion_result: dict[str, Any]
+    promotion_result: dict[str, Any] | None
+    promotion_validation: dict[str, Any] | None
+    promoted_to_repo: bool | None
     retry_decision: str | None
     retry_context: dict[str, Any] | None
     repair_attempt: int

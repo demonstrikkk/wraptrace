@@ -97,16 +97,21 @@ def source_inspection(state: WarpTraceState, runtime: Runtime[RunContext]) -> di
             break
 
     extra_candidates: list[str] = list(state.get("existing_script_paths") or [])
-    cuda_target = detect_cuda_target(
-        ctx.repo_root,
-        training_command=state.get("training_command"),
-        existing_script_paths=extra_candidates,
-    )
+    try:
+        cuda_target = detect_cuda_target(
+            ctx.repo_root,
+            training_command=state.get("training_command"),
+            existing_script_paths=extra_candidates,
+        )
+    except Exception:  # noqa: BLE001 - discovery is best-effort
+        cuda_target = None
     if cuda_target and cuda_target not in extra_candidates:
         extra_candidates.insert(0, cuda_target)
 
     for candidate in extra_candidates[:3]:
         if candidate in files:
+            continue
+        if not (ctx.repo_root / candidate).is_file():
             continue
         try:
             payload = call_tool(ctx, "inspect_existing_script", path=candidate)

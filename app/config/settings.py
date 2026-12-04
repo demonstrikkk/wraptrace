@@ -10,7 +10,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import field_validator, model_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -51,6 +51,14 @@ class Settings(BaseSettings):
     # The tool layer has no API key of its own, so its mode is explicit.
     warptrace_tools: Literal["live", "fixture"] = "fixture"
 
+    # Optional Nsight/CUDA profiling. Disabled by default so an ordinary run
+    # never creates a profile database or requires a GPU toolchain.
+    enable_nsight_profiling: bool = False
+    nsys_path: str = ""
+    ncu_path: str = ""
+    nsight_timeout_s: float = Field(default=30.0, ge=1.0, le=900.0)
+    cuda_timeout_s: float = Field(default=120.0, ge=1.0, le=900.0)
+
     # Optional external MCP server. Empty means "no external tools"; a configured
     # server that cannot be reached is a hard error, never a silent degradation.
     # The value is a Python module launched as ``python -m <module>``.
@@ -64,6 +72,9 @@ class Settings(BaseSettings):
     artifact_root: Path = PROJECT_ROOT / "artifacts"
     fixture_root: Path = PROJECT_ROOT / "fixtures"
     db_path: Path = PROJECT_ROOT / "artifacts" / "warptrace.sqlite3"
+    # Optional profiling evidence. The database is not created unless profiling
+    # is enabled and a profile is actually recorded.
+    profile_db_path: Path | None = None
     # The incident corpus has its own database: checkpoint state and historical
     # retrieval have different lifecycles and must not share a schema. The
     # default is derived from artifact_root so a test run never reads or writes
@@ -72,15 +83,17 @@ class Settings(BaseSettings):
     # Optional override for the historical run corpus. The default keeps the
     # checked-in fixture corpus, so a clone is usable without extra setup.
     historical_log_dir: Path | None = None
-    # SQL database storing per-run profiling traces (nsys/ncu), benchmark
-    # metrics, and before-vs-after patch comparisons.
-    profile_db_path: Path | None = None
 
-    # --- Nsight profiling (nsys / ncu) -----------------------------------
-    enable_nsight_profiling: bool = True
-    nsys_path: str = ""
-    ncu_path: str = ""
-    nsight_timeout_s: float = 30.0
+    # --- HTTP surface ----------------------------------------------------
+    # The Vite dev server proxies /api by default. These origins make direct
+    # browser calls work when VITE_API_BASE_URL points at the backend.
+    cors_origins: list[str] = Field(
+        default_factory=lambda: ["http://localhost:5173", "http://127.0.0.1:5173"]
+    )
+    api_max_limit: int = 100
+    # Optional local repository allowlist. Empty keeps the single-user local
+    # workflow unrestricted; deployments can set a JSON list of absolute roots.
+    allowed_repo_roots: list[Path] = Field(default_factory=list)
 
     # --- Log intelligence ------------------------------------------------
     log_max_files: int = 24
@@ -122,12 +135,22 @@ class Settings(BaseSettings):
     def _resolve(cls, value: Path) -> Path:
         return value if value.is_absolute() else (PROJECT_ROOT / value).resolve()
 
-    @field_validator("history_index_path", "historical_log_dir", "profile_db_path", mode="after")
+    @field_validator(
+        "history_index_path",
+        "historical_log_dir",
+        "profile_db_path",
+        mode="after",
+    )
     @classmethod
     def _resolve_optional(cls, value: Path | None) -> Path | None:
         if value is None:
             return None
         return value if value.is_absolute() else (PROJECT_ROOT / value).resolve()
+
+    @field_validator("allowed_repo_roots", mode="after")
+    @classmethod
+    def _resolve_roots(cls, values: list[Path]) -> list[Path]:
+        return [value if value.is_absolute() else (PROJECT_ROOT / value).resolve() for value in values]
 
     @model_validator(mode="after")
     def _derive_paths(self) -> Settings:
@@ -164,10 +187,14 @@ class Settings(BaseSettings):
         return self.history_index_path
 
     @property
-    def profile_db(self) -> Path:
-        """The resolved SQLite database path for profiling & run comparisons."""
+    def profile_db_file(self) -> Path:
         assert self.profile_db_path is not None
         return self.profile_db_path
+
+    @property
+    def profile_db(self) -> Path:
+        """The resolved SQLite database path for profiling & run comparisons."""
+        return self.profile_db_file
 
     def ensure_dirs(self) -> None:
         for path in (self.artifact_root, self.fixtures_sie, self.fixtures_llm, self.fixtures_runs):

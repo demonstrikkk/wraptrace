@@ -701,13 +701,29 @@ class HistoricalIndex:
                         for item in shortlist
                     ],
                 )
-                by_id = {str(entry.get("item_id")): float(entry.get("score") or 0.0) for entry in scored}
-                for item in shortlist:
-                    rerank = by_id.get(str(item["incident_id"]), 0.0)
-                    item["rerank_score"] = round(rerank, 4)
-                    normalized = max(0.0, min(1.0, (rerank + 1.0) / 2.0))
-                    item["score"] = round(0.7 * float(item["score"]) + 0.3 * normalized, 4)
-                shortlist.sort(key=lambda item: (-float(item["score"]), str(item["incident_id"])))
+                if not isinstance(scored, list) or not scored:
+                    for item in shortlist:
+                        item.setdefault("rerank_score", None)
+                else:
+                    by_id = {
+                        str(entry.get("item_id")): float(entry.get("score") or 0.0)
+                        for entry in scored
+                        if isinstance(entry, dict)
+                    }
+                    if not by_id:
+                        for item in shortlist:
+                            item.setdefault("rerank_score", None)
+                    else:
+                        for item in shortlist:
+                            rerank = by_id.get(str(item["incident_id"]), 0.0)
+                            item["rerank_score"] = round(rerank, 4)
+                            normalized = max(0.0, min(1.0, (rerank + 1.0) / 2.0))
+                            item["score"] = round(
+                                0.7 * float(item["score"]) + 0.3 * normalized, 4
+                            )
+                        shortlist.sort(
+                            key=lambda item: (-float(item["score"]), str(item["incident_id"]))
+                        )
             except Exception:  # noqa: BLE001 - reranking is an enhancement, not a gate
                 for item in shortlist:
                     item.setdefault("rerank_score", None)

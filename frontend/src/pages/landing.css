@@ -1,0 +1,533 @@
+body.wt-landing-body {
+  background-attachment: scroll;
+}
+
+.wt-landing section[id] {
+  scroll-margin-top: 5rem;
+}
+
+.wt-landing-hero {
+  min-height: 100svh;
+  background:
+    radial-gradient(1100px 620px at 74% 18%, rgba(197, 154, 63, 0.08), transparent 64%),
+    linear-gradient(180deg, #0b0d10 0%, #0a0b0d 100%);
+}
+
+.wt-core-scene {
+  position: relative;
+  min-height: 560px;
+  isolation: isolate;
+}
+
+.wt-floor {
+  position: absolute;
+  left: -8%;
+  right: -8%;
+  bottom: -2%;
+  height: 54%;
+  background-image:
+    linear-gradient(rgba(215, 176, 93, 0.06) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(215, 176, 93, 0.06) 1px, transparent 1px);
+  background-size: 38px 38px;
+  transform: perspective(620px) rotateX(66deg);
+  transform-origin: center bottom;
+  opacity: 0.8;
+  -webkit-mask-image: radial-gradient(ellipse at 50% 100%, black 0%, transparent 68%);
+  mask-image: radial-gradient(ellipse at 50% 100%, black 0%, transparent 68%);
+  pointer-events: none;
+}
+
+.wt-core-meta {
+  position: absolute;
+  inset: 0 3% auto;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 8px;
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-size: 9px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: #8a7f70;
+}
+
+.wt-core-hint {
+  color: #6a6156;
+}
+
+.wt-orbit {
+  position: absolute;
+  left: 50%;
+  top: 47%;
+  border: 1px solid rgba(230, 220, 203, 0.075);
+  border-radius: 999px;
+  transform: translate(-50%, -50%) rotateX(67deg) rotateZ(-10deg);
+  pointer-events: none;
+  z-index: 1;
+}
+
+.wt-orbit-outer {
+  width: min(680px, 94%);
+  aspect-ratio: 1;
+}
+
+.wt-orbit-inner {
+  width: min(470px, 66%);
+  aspect-ratio: 1;
+  border-color: rgba(215, 176, 93, 0.1);
+}
+
+.wt-evidence-nodes {
+  display: none;
+}
+
+.wt-node {
+  position: absolute;
+  z-index: 24;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid rgba(230, 220, 203, 0.1);
+  border-radius: 999px;
+  background: rgba(10, 11, 13, 0.9);
+  padding: 6px 9px;
+  color: #8a7f70;
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-size: 8px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.wt-node-1 {
+  left: 2%;
+  top: 24%;
+}
+
+.wt-node-2 {
+  left: 23%;
+  top: 3%;
+}
+
+.wt-node-3 {
+  right: 3%;
+  top: 17%;
+}
+
+.wt-node-4 {
+  right: 11%;
+  bottom: 8%;
+}
+
+.wt-node-5 {
+  left: 10%;
+  bottom: 5%;
+}
+
+.wt-core-tilt {
+  position: absolute;
+  left: 50%;
+  top: 47%;
+  z-index: 12;
+  width: 224px;
+  height: 224px;
+  translate: -50% -50%;
+  transform-style: preserve-3d;
+}
+
+.wt-core-stack {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: none;
+  padding: 0;
+  cursor: pointer;
+  transform: rotateX(58deg) rotateZ(45deg);
+  transform-style: preserve-3d;
+}
+
+.wt-plate {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border: 1px solid rgba(215, 176, 93, 0.17);
+  border-radius: 22px;
+  background:
+    linear-gradient(145deg, rgba(30, 36, 43, 0.98) 0%, rgba(17, 21, 26, 0.98) 52%, rgba(10, 12, 14, 0.99) 100%);
+  box-shadow:
+    0 20px 40px rgba(0, 0, 0, 0.35),
+    inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  transition:
+    transform 750ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 300ms ease,
+    box-shadow 300ms ease;
+  will-change: transform;
+}
+
+.wt-plate::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.06), transparent 38%, rgba(0, 0, 0, 0.16));
+  pointer-events: none;
+}
+
+.wt-plate::after {
+  content: "";
+  position: absolute;
+  inset: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.035);
+  border-radius: 16px;
+  pointer-events: none;
+}
+
+.wt-plate.is-active {
+  border-color: rgba(215, 176, 93, 0.56);
+  box-shadow:
+    0 24px 48px rgba(0, 0, 0, 0.42),
+    0 0 32px rgba(215, 176, 93, 0.12),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+.wt-plate-sheen {
+  position: absolute;
+  inset: -30% 20% 45% -20%;
+  background: radial-gradient(circle at 30% 30%, rgba(244, 230, 193, 0.13), transparent 58%);
+  pointer-events: none;
+}
+
+.wt-plate-body {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  color: #d7b05d;
+}
+
+.wt-plate-index {
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-size: 9px;
+  letter-spacing: 0.2em;
+  color: #8a7f70;
+}
+
+.wt-plate-label {
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: #d1c4af;
+}
+
+.wt-core-seam {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  z-index: -1;
+  width: 86%;
+  height: 86%;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(215, 176, 93, 0.13), transparent 68%);
+  translate: -50% -50%;
+  pointer-events: none;
+}
+
+.wt-stage-map {
+  display: none;
+  position: absolute;
+  inset: 0;
+  z-index: 34;
+}
+
+.wt-stage-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  border: 1px solid rgba(37, 44, 52, 0.8);
+  border-radius: 6px;
+  background: rgba(13, 15, 18, 0.92);
+  padding: 10px 11px;
+  text-align: left;
+  transition:
+    border-color 200ms ease,
+    background-color 200ms ease,
+    box-shadow 200ms ease;
+}
+
+.wt-stage-card:hover,
+.wt-stage-card.is-active {
+  border-color: rgba(215, 176, 93, 0.42);
+  background: rgba(197, 154, 63, 0.08);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.22);
+}
+
+.wt-stage-index {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  flex: 0 0 auto;
+  border: 1px solid rgba(215, 176, 93, 0.22);
+  border-radius: 999px;
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-size: 8px;
+  color: #d7b05d;
+}
+
+.wt-stage-map .wt-stage-card {
+  position: absolute;
+  width: 200px;
+}
+
+.wt-stage-map .wt-stage-0 {
+  left: 0;
+  top: 7%;
+}
+
+.wt-stage-map .wt-stage-1 {
+  right: 0;
+  top: 16%;
+}
+
+.wt-stage-map .wt-stage-2 {
+  left: -2%;
+  top: 48%;
+}
+
+.wt-stage-map .wt-stage-3 {
+  right: -2%;
+  top: 52%;
+}
+
+.wt-stage-map .wt-stage-4 {
+  left: 50%;
+  bottom: 0;
+  width: 246px;
+  transform: translateX(-50%);
+}
+
+.wt-stage-grid {
+  display: grid;
+}
+
+.wt-core-caption {
+  position: absolute;
+  left: 2%;
+  bottom: 1%;
+  z-index: 44;
+  pointer-events: none;
+}
+
+.wt-deal-card {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: clamp(250px, 23vw, 326px);
+  aspect-ratio: 3 / 4;
+  pointer-events: none;
+  transform-origin: center;
+  will-change: transform, opacity;
+  contain: layout style;
+}
+
+.wt-deal-card-surface {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  border: 1px solid var(--deal-edge);
+  border-radius: 18px;
+  background: var(--deal-bg);
+  padding: 20px;
+  box-shadow:
+    0 30px 70px rgba(0, 0, 0, 0.52),
+    0 1px 0 rgba(255, 255, 255, 0.05) inset,
+    0 0 36px rgba(197, 154, 63, 0.045);
+}
+
+.wt-deal-card-surface::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(rgba(255, 255, 255, 0.025) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.025) 1px, transparent 1px);
+  background-size: 30px 30px;
+  -webkit-mask-image: radial-gradient(circle at 80% 12%, black, transparent 66%);
+  mask-image: radial-gradient(circle at 80% 12%, black, transparent 66%);
+  pointer-events: none;
+}
+
+.wt-deal-card-surface::after {
+  content: "";
+  position: absolute;
+  right: -22%;
+  top: -20%;
+  width: 65%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(215, 176, 93, 0.12), transparent 66%);
+  pointer-events: none;
+}
+
+.wt-deal-index {
+  position: absolute;
+  right: 12px;
+  bottom: -14px;
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-size: 112px;
+  font-weight: 500;
+  line-height: 1;
+  color: rgba(255, 255, 255, 0.025);
+  pointer-events: none;
+}
+
+.wt-path {
+  position: relative;
+}
+
+.wt-path::before {
+  content: "";
+  position: absolute;
+  left: 13px;
+  top: 8px;
+  bottom: 24px;
+  width: 1px;
+  background: repeating-linear-gradient(
+    to bottom,
+    rgba(196, 100, 82, 0.42) 0 4px,
+    transparent 4px 9px
+  );
+}
+
+.wt-path-brass::before {
+  background: linear-gradient(to bottom, rgba(215, 176, 93, 0.68), rgba(215, 176, 93, 0.08));
+}
+
+.wt-path-dot {
+  position: absolute;
+  left: 0;
+  top: 2px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-width: 1px;
+  border-radius: 999px;
+}
+
+.wt-cta-orbit {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  border: 1px solid rgba(215, 176, 93, 0.1);
+  border-radius: 50%;
+  transform: translate(-50%, -50%) rotate(-8deg);
+  pointer-events: none;
+  opacity: 0.55;
+}
+
+.wt-cta-orbit-1 {
+  width: min(1100px, 130vw);
+  height: min(520px, 62vw);
+}
+
+.wt-cta-orbit-2 {
+  width: min(760px, 92vw);
+  height: min(360px, 44vw);
+  border-color: rgba(230, 220, 203, 0.07);
+}
+
+@media (min-width: 1280px) {
+  .wt-core-scene {
+    min-height: 660px;
+  }
+
+  .wt-stage-map {
+    display: block;
+  }
+
+  .wt-stage-grid {
+    display: none;
+  }
+
+  .wt-evidence-nodes {
+    display: block;
+    position: absolute;
+    inset: 0;
+    z-index: 24;
+    pointer-events: none;
+  }
+}
+
+@media (max-width: 767px) {
+  .wt-core-scene {
+    min-height: 500px;
+  }
+
+  .wt-core-tilt {
+    width: 190px;
+    height: 190px;
+    top: 45%;
+  }
+
+  .wt-orbit-outer {
+    width: 610px;
+  }
+
+  .wt-orbit-inner {
+    width: 390px;
+  }
+
+  .wt-core-meta {
+    inset-inline: 0;
+  }
+
+  .wt-core-hint {
+    display: none;
+  }
+
+  .wt-stage-card {
+    padding: 9px;
+  }
+
+  .wt-stage-index {
+    width: 20px;
+    height: 20px;
+  }
+
+  .wt-core-caption {
+    display: none;
+  }
+
+  .wt-deal-card {
+    width: min(72vw, 300px);
+  }
+
+  .wt-deal-index {
+    font-size: 88px;
+  }
+}
+
+@media (max-width: 420px) {
+  .wt-core-tilt {
+    width: 172px;
+    height: 172px;
+  }
+
+  .wt-stage-card {
+    gap: 7px;
+  }
+}

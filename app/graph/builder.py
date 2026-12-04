@@ -13,7 +13,7 @@ from langgraph.graph import END, START, StateGraph
 
 from app.graph.context import RunContext
 from app.graph.state import WarpTraceState
-from app.nodes.apply import apply_patch, promote_patch
+from app.nodes.apply import apply_patch
 from app.nodes.approval import after_approval, approval_gate
 from app.nodes.classify import classify_incident
 from app.nodes.debate.graph import build_debate_graph
@@ -24,6 +24,7 @@ from app.nodes.intake import intake
 from app.nodes.logs import analyze_logs
 from app.nodes.patch import patch_proposal
 from app.nodes.preprocess import preprocess_logs
+from app.nodes.promote import promote_patch
 from app.nodes.recommend import human_review, recommend
 from app.nodes.report import final_report
 from app.nodes.reproduce import reproduce_incident
@@ -77,9 +78,9 @@ def build_graph(checkpointer: Any = None):
     graph.add_node("patch_proposal", patch_proposal)
     graph.add_node("apply_patch", apply_patch)
     graph.add_node("verify", verify)
-    graph.add_node("retry_prepare", retry_prepare)
     graph.add_node("approval_gate", approval_gate)
     graph.add_node("promote_patch", promote_patch)
+    graph.add_node("retry_prepare", retry_prepare)
     graph.add_node("final_report", final_report)
 
     graph.add_edge(START, "intake")
@@ -105,9 +106,13 @@ def build_graph(checkpointer: Any = None):
         retry_router,
         ["retry_prepare", "approval_gate", "final_report"],
     )
-    graph.add_edge("retry_prepare", "patch_proposal")
-    graph.add_conditional_edges("approval_gate", after_approval, ["promote_patch", "final_report"])
+    graph.add_conditional_edges(
+        "approval_gate",
+        after_approval,
+        ["promote_patch", "final_report"],
+    )
     graph.add_edge("promote_patch", "final_report")
+    graph.add_edge("retry_prepare", "patch_proposal")
     graph.add_edge("final_report", END)
 
     return graph.compile(checkpointer=checkpointer, name="warptrace")

@@ -126,7 +126,8 @@ def consensus_round(state: WarpTraceState, runtime: Runtime[RunContext]) -> dict
             repair_prompt = (
                 f"{user}\n\n"
                 f"Your previous output could not be parsed as ConsensusTurn ({parse_exc}). "
-                "Reply with exactly one valid JSON object matching the schema and use {} (not null) for objects/lists."
+                "Reply with exactly one valid JSON object matching the schema and use {} "
+                "(not null) for objects/lists."
             )
             repaired = _consensus_text(model, system, repair_prompt)
             if repaired is None:

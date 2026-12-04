@@ -13,6 +13,25 @@ from typing import Any
 from app.config.providers import LayerMode
 from app.evidence.ledger import EvidenceLedger
 from app.graph.context import RunContext
+from app.models.errors import (
+    BudgetExhausted,
+    FixtureExhausted,
+    FixtureMiss,
+    PolicyViolation,
+)
+
+# Errors that represent a deterministic rejection or a bad call. Retrying them
+# only burns budget and hides the real cause.
+_PERMANENT_TOOL_ERRORS = (
+    BudgetExhausted,
+    FixtureExhausted,
+    FixtureMiss,
+    PolicyViolation,
+    KeyError,
+    TypeError,
+    ValueError,
+    FileNotFoundError,
+)
 
 
 def add_evidence(
@@ -49,27 +68,105 @@ def evidence_snapshot(ctx: RunContext) -> dict[str, Any]:
     return {"evidence_refs": ctx.ledger.all()}
 
 
-def call_tool(ctx: RunContext, name: str, **kwargs: Any) -> dict[str, Any]:
-    """Invoke a registry tool and record the event, success or failure."""
+def first_sie_response(
+    responses: Any,
+    *,
+    boundary: str,
+) -> tuple[dict[str, Any] | None, str | None]:
+    """Return the first SIE response without turning an empty batch into a crash."""
+    if responses is None:
+        return None, f"SIE returned no {boundary} response"
+    if not isinstance(responses, list):
+        return None, (
+            f"SIE returned a malformed {boundary} response container: "
+            f"{type(responses).__name__}"
+        )
+    if not responses:
+        return None, f"SIE returned no {boundary} response"
+    first = responses[0]
+    if not isinstance(first, dict):
+        return None, f"SIE returned a malformed {boundary} response"
+    return first, None
+
+
+def _tool_attempt_limit(ctx: RunContext) -> int:
     try:
-        payload = ctx.tools.invoke(name, **kwargs)
-    except Exception as exc:  # noqa: BLE001 - tool failure is data, not a crash
+        configured = int(getattr(ctx.settings, "max_tool_attempts", 1))
+    except (TypeError, ValueError):
+        configured = 1
+    return max(1, configured)
+
+
+def _retryable(exc: Exception) -> bool:
+    return not isinstance(exc, _PERMANENT_TOOL_ERRORS)
+
+
+def _normalise_payload(payload: Any) -> dict[str, Any]:
+    if isinstance(payload, dict):
+        return payload
+    if hasattr(payload, "model_dump"):
+        dumped = payload.model_dump()
+        if isinstance(dumped, dict):
+            return dumped
+    return {"status": "ok", "value": payload}
+
+
+def call_tool(ctx: RunContext, name: str, **kwargs: Any) -> dict[str, Any]:
+    """Invoke a registry tool with a bounded retry and record the event.
+
+    Transient failures are retried up to ``max_tool_attempts`` total attempts.
+    Deterministic failures such as a policy rejection, a missing fixture, or a
+    bad argument are not retried. The final event always carries the attempt
+    count so a retry is visible in the timeline rather than silent.
+    """
+    limit = _tool_attempt_limit(ctx)
+    last_error: Exception | None = None
+
+    for attempt in range(1, limit + 1):
+        try:
+            payload = _normalise_payload(ctx.tools.invoke(name, **kwargs))
+        except Exception as exc:  # noqa: BLE001 - tool failure is data, not a crash
+            last_error = exc
+            if attempt < limit and _retryable(exc):
+                metric = getattr(ctx, "metric", None)
+                if metric is not None:
+                    metric("tool_retries", tool=name, attempt=attempt)
+                continue
+            event = {
+                "tool": name,
+                "args": kwargs,
+                "status": "error",
+                "error": f"{type(exc).__name__}: {exc}",
+                "attempts": attempt,
+            }
+            ctx.emit(
+                "tool",
+                f"{name} failed: {type(exc).__name__} after {attempt} attempt(s)",
+                tool=name,
+                attempts=attempt,
+                retryable=_retryable(exc),
+            )
+            return {
+                "status": "error",
+                "tool": name,
+                "reason": f"{type(exc).__name__}: {exc}",
+                "attempts": attempt,
+                "_event": event,
+            }
+
+        status = payload.get("status", "ok")
         event = {
             "tool": name,
             "args": kwargs,
-            "status": "error",
-            "error": f"{type(exc).__name__}: {exc}",
+            "status": status,
+            "attempts": attempt,
         }
-        ctx.emit("tool", f"{name} failed: {type(exc).__name__}", tool=name)
-        return {"status": "error", "tool": name, "reason": str(exc), "_event": event}
+        ctx.emit("tool", f"{name} -> {status}", tool=name, attempts=attempt)
+        return {**payload, "_event": event}
 
-    event = {
-        "tool": name,
-        "args": kwargs,
-        "status": payload.get("status", "ok") if isinstance(payload, dict) else "ok",
-    }
-    ctx.emit("tool", f"{name} -> {event['status']}", tool=name)
-    return {**payload, "_event": event}
+    # The loop either returns or raises; this keeps the type checker satisfied.
+    assert last_error is not None
+    raise last_error
 
 
 def tool_evidence_key(tool_name: str, payload: dict[str, Any]) -> tuple[str, str, str]:
@@ -82,16 +179,17 @@ def tool_evidence_key(tool_name: str, payload: dict[str, Any]) -> tuple[str, str
         return "gpu.telemetry", "gpu", "measurement"
     if tool_name == "capture_profiler_trace":
         return "gpu.profile", "gpu", "measurement"
-    if tool_name == "run_nsight_profiling":
-        return "gpu.nsight", "gpu", "measurement"
-    if tool_name == "query_profile_history":
-        return "profile.history", "history", "extraction"
     if tool_name == "run_training_benchmark":
         return "repro.benchmark", "verification", "measurement"
     if tool_name == "benchmark_config_override":
         overrides = payload.get("overrides") or {}
         slug = "_".join(f"{k}_{v}" for k, v in sorted(overrides.items()))
         return f"experiment.{slug}", "verification", "measurement"
+    if tool_name == "run_nsight_profiling":
+        phase = str(payload.get("phase") or "current")
+        return f"gpu.nsight.{phase}", "gpu", "measurement"
+    if tool_name == "query_profile_history":
+        return "gpu.profile_history", "gpu", "measurement"
     if tool_name == "inspect_training_metrics":
         return "training.metrics", "training", "measurement"
     if tool_name == "detect_nan_inf":
@@ -127,21 +225,15 @@ def summarise_tool_payload(tool_name: str, payload: dict[str, Any]) -> str:
             f"profiler: mean {summary.get('mean_utilization_percent')}% utilisation, "
             f"idle fraction {summary.get('idle_fraction')}"
         )
-    if tool_name == "run_nsight_profiling":
-        nsys_status = (payload.get("nsys") or {}).get("status", "unavailable")
-        ncu_status = (payload.get("ncu") or {}).get("status", "unavailable")
-        return f"nsight ({payload.get('phase', 'current')}): nsys={nsys_status}, ncu={ncu_status}"
-    if tool_name == "query_profile_history":
-        return f"profile DB history: {payload.get('count', 0)} prior run(s)"
     if tool_name == "run_training_benchmark":
         metrics = payload.get("metrics") or {}
         timings = metrics.get("cuda_timings_ms")
         if isinstance(timings, dict) and timings:
-            timing_str = ", ".join(f"{k}={v} ms" for k, v in timings.items())
+            timing_text = ", ".join(f"{key}={value} ms" for key, value in timings.items())
             return (
                 f"CUDA benchmark: {metrics.get('samples_per_second')} samples/s, "
                 f"step {metrics.get('median_step_time_ms')} ms, "
-                f"correct={metrics.get('cuda_correct')}; {timing_str}"
+                f"correct={metrics.get('cuda_correct')}; {timing_text}"
             )
         return (
             f"benchmark: {metrics.get('samples_per_second')} samples/s, "
@@ -154,6 +246,26 @@ def summarise_tool_payload(tool_name: str, payload: dict[str, Any]) -> str:
             f"counterfactual {payload.get('overrides')}: "
             f"{metrics.get('samples_per_second')} samples/s, "
             f"loader {metrics.get('dataloader_wait_ms')} ms"
+        )
+    if tool_name == "run_nsight_profiling":
+        summary = payload.get("summary") or {}
+        if payload.get("tool") == "ncu":
+            return (
+                f"ncu: SM {summary.get('sm_throughput_percent')}%, "
+                f"DRAM {summary.get('dram_throughput_percent')}%, "
+                f"occupancy {summary.get('occupancy_percent')}%"
+            )
+        return (
+            f"nsys: kernel {summary.get('kernel_time_ms')} ms across "
+            f"{summary.get('kernel_count')} kernels"
+        )
+    if tool_name == "query_profile_history":
+        comparison = payload.get("comparison") or {}
+        metrics = comparison.get("metrics") or {}
+        throughput = metrics.get("samples_per_second") or {}
+        return (
+            f"profile history: {len(payload.get('profiles', []))} records, "
+            f"throughput improvement {throughput.get('improvement_pct')}"
         )
     if tool_name == "inspect_training_metrics":
         summary = payload.get("summary", {})

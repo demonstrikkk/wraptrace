@@ -3,7 +3,8 @@
 WarpTrace investigates GPU and training incidents in an existing PyTorch
 repository. It collects engineering evidence, runs a three-specialist debate
 with evidence-weighted consensus, proposes a minimal patch to existing files,
-and verifies that patch with deterministic gates before a human approves it.
+applies it only to an isolated copy, verifies it with deterministic gates, and
+promotes it to the original repository only after human approval.
 
 The system is built so that **the same pipeline runs in fixture mode and live
 mode**. Only the three outbound ports change: SIE, the frontier model, and the
@@ -50,8 +51,11 @@ Run the same graph with live engineering tools:
 venv\Scripts\python.exe scripts\run_demo.py --no-approval --tools live
 ```
 
-Expected result: `status: completed`, `verdict: PASS`, and a performance gate of
-`8820.19` patched vs `2574.82` current samples/s.
+Expected result: `status: completed`, `verdict: PASS`, a performance gate of
+`8820.19` patched vs `2574.82` current samples/s, and a lifecycle that reaches
+`PROMOTED` after approval. `run_demo.py` resets the tracked demo worktree to
+the target commit and clears the demo run's artifacts and lifecycle record
+before each run, so repeated demos start clean.
 
 To exercise the human gate and the reject path:
 
@@ -69,22 +73,61 @@ operator decision, use the HTTP console below.
 venv\Scripts\python.exe -m uvicorn app.api.main:app --port 8000
 ```
 
-Open <http://127.0.0.1:8000>. The console is server-rendered HTML plus an SSE
-event stream; there is no client build step.
+The React console lives in `frontend/`:
+
+```powershell
+cd frontend
+npm install
+npm run dev
+```
+
+Open <http://127.0.0.1:5173>. Vite proxies `/api` to
+`http://127.0.0.1:8000` by default; set `WARPTRACE_API_TARGET` to change it.
+The backend also serves a minimal server-rendered console at
+<http://127.0.0.1:8000> for API checks.
 
 | Method | Path | Purpose |
 |---|---|---|
-| `GET` | `/` | Console |
-| `GET` | `/api/health` | Modes, approval policy, version |
+| `GET` | `/api/health` | Modes, version, orchestrators, feature flags |
+| `GET` | `/api/incidents` | Fixture and persisted incident summaries |
 | `GET` | `/api/incidents/demo` | Demo incident payload |
-| `POST` | `/api/runs` | Start a run (202) |
-| `GET` | `/api/runs` | List runs known to this process |
-| `GET` | `/api/runs/{id}` | Session snapshot |
+| `GET` | `/api/incidents/{id}` | One fixture or persisted incident |
+| `POST` | `/api/runs` | Start a run (202); optional `orchestrator` and per-run `tools_mode` |
+| `GET` | `/api/runs` | Paginated runs; `status`, `verdict`, `run_mode`, `q` filters |
+| `GET` | `/api/runs/{id}` | Session or persisted snapshot |
 | `GET` | `/api/runs/{id}/report` | Final JSON report from artifacts |
 | `GET` | `/api/runs/{id}/report.md` | Evidence-linked Markdown report |
+| `GET` | `/api/runs/{id}/profiles` | Recorded profiles and deterministic comparison |
+| `GET` | `/api/runs/{id}/evidence` | Evidence ledger |
 | `GET` | `/api/runs/{id}/artifacts/{path}` | File under the run's artifact directory |
-| `GET` | `/api/runs/{id}/events` | SSE timeline |
+| `GET` | `/api/runs/{id}/events` | SSE timeline, including archived runs |
 | `POST` | `/api/runs/{id}/approval` | Approve or reject the patch |
+| `GET` | `/api/patches` | Runs with candidate or applied patches |
+| `GET` | `/api/patches/{id}` | Patch, lifecycle, approval, and promotion detail |
+| `GET` | `/api/patches/{id}/lifecycle` | Durable patch lifecycle record |
+| `POST` | `/api/patches/{id}/approval` | Approval alias for the patch view |
+| `GET` | `/api/verifications` | Runs with verification results |
+| `GET` | `/api/verifications/{id}` | Verification gates and verdict |
+| `GET` | `/api/tools` | Tool registry built from the real registrations |
+| `GET` | `/api/orchestrators` | Registered workflows and nested orchestrators |
+| `GET` | `/api/history` | Historical runs plus the fixture incident corpus |
+| `GET` | `/api/history/incidents` | Historical incident corpus |
+| `GET` | `/api/history/runs` | Historical run summaries |
+
+`/api/investigations` and `/api/investigations/{id}/...` are aliases for the
+run endpoints. Run execution is selected through `app/orchestration`; the
+`investigation` workflow is the HTTP entrypoint, while `debate` and `toolforge`
+are nested orchestrators that require parent investigation state.
+
+`POST /api/runs` accepts an optional `tools_mode` of `live` or `fixture` for that
+run only. It overrides `WARPTRACE_TOOLS` without mutating server-wide settings;
+omitting it uses the configured default. The effective layer is returned in the
+snapshot's `layer_modes` and `tools_mode` fields.
+
+`GET /api/runs/{id}/profiles` exposes recorded current/patched profiles and the
+deterministic comparison. It is read-only and returns `disabled` when
+`ENABLE_NSIGHT_PROFILING=false`. A missing, corrupt or unwritable profile database
+is reported as `unavailable`, never as a run failure.
 
 Run sessions are in-process. A finished run's report is also written to
 `artifacts/<run_id>/report.json` and `artifacts/<run_id>/report.md`; an
@@ -103,8 +146,9 @@ intake → preprocess/redact → SIE extract → SIE classify → route
             optional: one discriminating experiment (config override)
             optional: Toolforge builds, sandboxes, registers, and runs one
                       whitelisted numeric tool when a calculation is missing
-      → recommend → patch author → approval gate
-      → apply in an isolated git worktree → four verification gates → report
+      → recommend → patch author → strict apply to an isolated copy
+      → four verification gates → human approval → promotion to the original repo
+      → report
 ```
 
 The log diagnostic fetches the current run's log directory, segments bursts,
@@ -179,6 +223,53 @@ The verdict matrix is deterministic:
 
 The verifier is the only component allowed to return `PASS`.
 
+### CUDA and Nsight profiling
+
+Profiling is optional and **disabled by default**. An ordinary run does not
+create a profile database and does not require a GPU, `nvcc`, `nsys`, or `ncu`.
+The GPU specialist receives two additional tools when the registry is built:
+
+- `run_nsight_profiling` runs a bounded target under Nsight Systems (`nsys`) or
+  Nsight Compute (`ncu`) and records the parsed kernel/counter summary.
+- `query_profile_history` reads recorded current and patched profiles and the
+  deterministic comparison (throughput, step time, VRAM, kernel time, SM/DRAM
+  throughput and occupancy where present).
+
+Enable live profiling explicitly:
+
+```dotenv
+WARPTRACE_TOOLS=live
+ENABLE_NSIGHT_PROFILING=true
+# Optional; empty means discover nsys/ncu on PATH.
+NSYS_PATH=
+NCU_PATH=
+PROFILE_DB_PATH=./artifacts/profiles.sqlite3
+```
+
+On Windows, CUDA compilation needs the NVIDIA CUDA Toolkit (`nvcc`) and a Visual
+Studio C++ toolchain (`vcvars64.bat`). `nsys` and `ncu` come from Nsight
+Systems and Nsight Compute. If any of these is missing, the tool returns a
+structured `unavailable` result; it never invents counters. An unwritable or
+unavailable profile database is reported as a warning and does not fail an
+otherwise valid benchmark.
+
+The React workspace shows the same data in the **Profiling** tab, and patch
+review shows the comparison beside the verification gates. These views are
+read-only; unavailable profilers are labelled rather than simulated.
+
+CUDA correctness is tri-state. `cuda_correct` is `true` only when the binary
+prints an explicit pass marker, `false` only for an explicit failure marker,
+and `null` otherwise. A transcript with timings but no correctness marker is
+`inconclusive`, not a pass.
+
+A tracked demo kernel lives at
+`fixtures/cuda/vector_add_3d/vector_add_3D.cu`. The server-rendered console's
+**Load CUDA demo** button points at that directory and uses
+`vector_add_3D.cu` as the training command. It still requires
+`WARPTRACE_TOOLS=live` and a working CUDA toolkit/GPU; otherwise the benchmark
+reports `unavailable`. Do not rely on the untracked `live_tests/vector_add_3d`
+directory.
+
 ### Repair routing
 
 A rejection is not a generic retry. `app/verification/verifier.py` classifies it,
@@ -204,6 +295,25 @@ files only; no create, delete, or rename). A failing `git apply --check` gets on
 deterministic `--recount` repair, which recomputes hunk counts from the diff body.
 If that also fails, the patch is rejected and the attempts are recorded as
 evidence. A patch is never guessed into place.
+
+### Patch lifecycle and promotion
+
+Every candidate is tracked in `artifacts/patch_lifecycle.sqlite3` with an explicit
+state machine and append-only history. The graph moves through
+`CANDIDATE_CREATED → APPLIED_TO_COPY → VERIFYING → VERIFICATION_* →
+AWAITING_APPROVAL → APPROVED|REJECTED → PROMOTING → PROMOTED|PROMOTION_FAILED`.
+Interrupted verification or promotion is reconciled to a non-promotable terminal
+failure after a restart.
+
+Promotion is a separate node with its own preflight. It accepts only lifecycle
+`APPROVED`, verification `PASS` with no fixture-backed gates, an unchanged
+candidate digest and diff artifact, an existing `git-worktree` copy, and an
+unchanged repository snapshot. It backs up the affected files, applies the same
+strict diff to the original repository, confirms each promoted file hash matches
+the verified copy, and restores the backup on any partial failure. Non-git
+repositories can be applied and verified in a directory copy but cannot be
+promoted automatically. Inconclusive or rejected candidates remain visible for
+audit and are never promoted.
 
 ### Toolforge: build, sandbox, register, execute
 
@@ -337,12 +447,17 @@ These checks run before a filesystem read, a subprocess, or `git apply`:
 - **Patch policy** — existing files only; no new files, deletions, renames, or
   `/dev/null`.
 - **Artifact policy** — artifact references cannot be absolute or contain `..`.
-- **Worktree isolation** — the patch is applied in a disposable git worktree;
-  the investigated repository is never modified.
+- **Worktree isolation** — candidate patches are applied only to a disposable git
+  worktree (or a directory copy for non-git repos); the investigated repository
+  is untouched until promotion.
 - **Redaction** — secrets, private keys, emails, IPs, and home paths are removed
   before text reaches a model.
-- **Human gate** — the patch is not applied until approval, unless approval is
-  explicitly disabled for a demo.
+- **Human gate** — only `PASS` candidates can reach promotion, and promotion
+  requires an approved lifecycle record. Inconclusive and rejected candidates
+  never promote. `approval_required=false` remains an explicit demo override.
+- **Promotion revalidation** — the original repository HEAD, status, touched-file
+  hashes, candidate digest, diff artifact, and verified copy are checked again
+  immediately before promotion. Conflict and partial failures roll back.
 - **Toolforge** — fixed expression grammar, schema/input validation, AST scan,
   separate-process sandbox, and a per-run registration for one agent.
 - **MCP** — tool allowlist, configured agents only, per-call budget, server-side

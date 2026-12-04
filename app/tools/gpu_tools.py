@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import sqlite3
 import subprocess
 import sys
 import time
@@ -18,10 +19,10 @@ from pathlib import Path
 from typing import Any
 
 from app.config.providers import LayerMode
-from app.evidence.profile_db import ProfileDatabase
-from app.models.errors import FixtureMiss
-from app.tools.cuda_runner import compile_cuda_source, detect_cuda_target, run_cuda_binary
-from app.tools.nsight import profile_nsight_pair
+from app.evidence.profile_db import ProfileDatabase, compare_profiles, normalise_phase
+from app.models.errors import FixtureMiss, PolicyViolation
+from app.tools.cuda_runner import compile_cuda, detect_cuda_target, run_cuda_binary
+from app.tools.nsight import profile_target, resolve_target_argv
 from app.tools.registry import ToolDeps, ToolRegistry
 
 GPU_AGENT = "gpu_specialist"
@@ -76,6 +77,138 @@ def _load_fixture(deps: ToolDeps, run_id: str, name: str) -> dict[str, Any]:
     if not path.is_file():
         raise FixtureMiss(f"gpu_tools.{name}", f"run={run_id}", [str(path)])
     return json.loads(path.read_text(encoding="utf-8"))
+
+
+def _cuda_source(deps: ToolDeps) -> str | None:
+    command = (deps.training_command or "").strip()
+    if not command:
+        return None
+    tokens = command.split()
+    if tokens and tokens[0].lower().startswith("python"):
+        return None
+    for token in tokens:
+        cleaned = token.strip("\"'")
+        if cleaned.lower().endswith(".cu"):
+            return cleaned
+    return None
+
+
+def _record_profile_safely(
+    deps: ToolDeps,
+    *,
+    run_id: str,
+    phase: str,
+    source: str,
+    payload: dict[str, Any],
+) -> dict[str, Any] | None:
+    if not deps.settings.enable_nsight_profiling:
+        return None
+    try:
+        database = ProfileDatabase(deps.settings.profile_db_file)
+        database.record(run_id, phase, source, payload)
+        if phase != "patched":
+            return None
+        current = database.latest(run_id, "current")
+        if current is None:
+            return None
+        comparison = compare_profiles(
+            current.payload,
+            payload,
+            current_source=current.source,
+            patched_source=source,
+        )
+        database.record_comparison(run_id, comparison)
+        return comparison
+    except (OSError, ValueError, sqlite3.Error) as exc:
+        return {"warning": f"{type(exc).__name__}: {exc}"}
+
+
+def _apply_profile_record(
+    payload: dict[str, Any],
+    record: dict[str, Any] | None,
+) -> None:
+    if record is None:
+        return
+    if "warning" in record:
+        payload["profile_db_warning"] = record["warning"]
+    else:
+        payload["comparison"] = record
+
+
+def _run_cuda_benchmark(
+    deps: ToolDeps,
+    *,
+    run_id: str,
+    source_ref: str,
+    phase: str,
+) -> dict[str, Any]:
+    source_path = detect_cuda_target(deps.repo_root, source_ref)
+    if source_path is None:
+        return {
+            "status": "unavailable",
+            "reason": f"CUDA source was not found in the repository: {source_ref}",
+            "source_path": source_ref,
+        }
+    target = deps.policy.require_existing(source_path)
+
+    artifact_dir = Path(deps.artifacts.path_for(f"{run_id}/cuda"))
+    compiled = compile_cuda(
+        target,
+        repo_root=deps.repo_root,
+        output_dir=artifact_dir,
+        timeout_s=deps.settings.cuda_timeout_s,
+    )
+    if compiled.get("status") != "ok":
+        return {
+            **compiled,
+            "run_id": run_id,
+            "source_path": source_path,
+            "source": "nvcc",
+        }
+
+    execution = run_cuda_binary(
+        Path(str(compiled["binary"])),
+        cwd=deps.repo_root,
+        timeout_s=deps.settings.cuda_timeout_s,
+    )
+    correctness = execution.get("correctness")
+    if execution.get("status") in {"unavailable", "timeout"}:
+        status = str(execution["status"])
+    elif correctness == "fail" or execution.get("status") == "failed":
+        status = "failed"
+    elif correctness == "pass" and execution.get("status") == "ok":
+        status = "ok"
+    elif correctness == "pass":
+        status = "partial"
+    else:
+        status = "inconclusive"
+
+    payload = {
+        **execution,
+        "status": status,
+        "run_id": run_id,
+        "phase": phase,
+        "source": "nvcc+cuda-binary",
+        "source_path": source_path,
+        "compiled": compiled,
+    }
+    if status == "ok":
+        record = _record_profile_safely(
+            deps,
+            run_id=run_id,
+            phase=phase,
+            source="cuda",
+            payload=payload,
+        )
+        _apply_profile_record(payload, record)
+
+    try:
+        payload["artifact_path"] = deps.artifacts.write_json(
+            run_id, "cuda_benchmark.json", payload
+        )
+    except OSError as exc:
+        payload["artifact_warning"] = f"{type(exc).__name__}: {exc}"
+    return payload
 
 
 def register_gpu_tools(registry: ToolRegistry, deps: ToolDeps) -> None:
@@ -145,69 +278,31 @@ def register_gpu_tools(registry: ToolRegistry, deps: ToolDeps) -> None:
             "source": "nvidia-smi-sampler",
         }
 
-    def run_training_benchmark(run_id: str, max_steps: int = 5) -> dict[str, Any]:
-        """Run the configured training command or standalone CUDA source."""
+    def run_training_benchmark(
+        run_id: str,
+        max_steps: int = 5,
+        phase: str = "current",
+    ) -> dict[str, Any]:
+        """Run a bounded training or CUDA benchmark for the current run."""
         if deps.tools_mode is LayerMode.FIXTURE:
             payload = _load_fixture(deps, run_id, "benchmark.json")
             payload["status"] = "ok"
             payload["source"] = "fixture"
             return payload
 
-        cuda_source = detect_cuda_target(
-            deps.repo_root,
-            training_command=deps.training_command,
-        )
+        try:
+            normalised_phase = normalise_phase(phase)
+        except ValueError as exc:
+            return {"status": "invalid", "reason": str(exc)}
+
+        cuda_source = _cuda_source(deps)
         if cuda_source is not None:
-            deps.policy.require_existing(cuda_source)
-            ext = ".exe" if sys.platform == "win32" else ""
-            out_bin = Path(deps.artifacts.path_for(f"{run_id}/bin/current{ext}"))
-            compiled = compile_cuda_source(
-                cuda_source,
-                out_bin,
-                cwd=deps.repo_root,
-                timeout_s=deps.settings.verifier_timeout_s,
+            return _run_cuda_benchmark(
+                deps,
+                run_id=run_id,
+                source_ref=cuda_source,
+                phase=normalised_phase,
             )
-            if not compiled.get("ok"):
-                return {
-                    "status": "failed",
-                    "run_id": run_id,
-                    "exit_code": compiled.get("returncode", -1),
-                    "metrics": None,
-                    "cuda_source": cuda_source,
-                    "stdout_tail": compiled.get("stdout", "")[-2000:],
-                    "stderr_tail": compiled.get("stderr", "")[-2000:],
-                    "reason": compiled.get("reason", "nvcc compilation failed"),
-                    "source": "nvcc",
-                }
-            ran = run_cuda_binary(
-                Path(compiled["binary_path"]),
-                cwd=deps.repo_root,
-                timeout_s=deps.settings.verifier_timeout_s,
-            )
-            cuda_metrics = ran.get("metrics")
-            cuda_artifact_path = (
-                deps.artifacts.write_json(run_id, "metrics.json", cuda_metrics)
-                if isinstance(cuda_metrics, dict)
-                else None
-            )
-            if isinstance(cuda_metrics, dict):
-                latest_path = deps.repo_root / "runs" / "latest" / "metrics.json"
-                latest_path.parent.mkdir(parents=True, exist_ok=True)
-                latest_path.write_text(json.dumps(cuda_metrics, indent=2), encoding="utf-8")
-            return {
-                "status": ran.get("status", "failed"),
-                "run_id": run_id,
-                "exit_code": ran.get("exit_code", -1),
-                "elapsed_s": ran.get("elapsed_s", 0.0),
-                "metrics": cuda_metrics,
-                "artifact_path": cuda_artifact_path,
-                "cuda_source": cuda_source,
-                "binary_path": compiled["binary_path"],
-                "stdout_tail": ran.get("stdout", "")[-2000:],
-                "stderr_tail": ran.get("stderr", "")[-2000:],
-                "reason": ran.get("reason"),
-                "source": "cuda-binary",
-            }
 
         if not deps.training_command:
             return {"status": "unavailable", "reason": "no training command was supplied for this run"}
@@ -258,6 +353,117 @@ def register_gpu_tools(registry: ToolRegistry, deps: ToolDeps) -> None:
             "stdout_tail": completed.stdout[-2000:],
             "stderr_tail": completed.stderr[-2000:],
             "source": "subprocess",
+        }
+
+    def run_nsight_profiling(
+        run_id: str,
+        phase: str = "current",
+        tool: str = "nsys",
+        target_argv: list[str] | None = None,
+        timeout_s: float | None = None,
+    ) -> dict[str, Any]:
+        """Profile a bounded Python or CUDA target with Nsight Systems or Compute."""
+        if not deps.settings.enable_nsight_profiling:
+            return {
+                "status": "unavailable",
+                "reason": "Nsight profiling is disabled (ENABLE_NSIGHT_PROFILING=false)",
+                "run_id": run_id,
+            }
+
+        try:
+            normalised_phase = normalise_phase(phase)
+        except ValueError as exc:
+            return {"status": "invalid", "reason": str(exc)}
+
+        normalised_tool = tool.strip().lower()
+        if normalised_tool not in {"nsys", "ncu"}:
+            return {"status": "invalid", "reason": f"unsupported profiler: {tool}"}
+
+        if deps.tools_mode is LayerMode.FIXTURE:
+            for name in (f"nsight_{normalised_tool}.json", "nsight.json"):
+                path = deps.fixture_run_file(run_id, name)
+                if path.is_file():
+                    payload = json.loads(path.read_text(encoding="utf-8"))
+                    payload["status"] = "ok"
+                    payload["source"] = "fixture"
+                    payload["phase"] = normalised_phase
+                    return payload
+            return {
+                "status": "unavailable",
+                "reason": f"no recorded {normalised_tool} fixture for run {run_id}",
+                "run_id": run_id,
+            }
+
+        try:
+            resolved_target = resolve_target_argv(
+                deps.repo_root,
+                training_command=deps.training_command,
+                target_argv=target_argv,
+            )
+        except PolicyViolation as exc:
+            return {"status": "invalid", "reason": str(exc)}
+
+        output_dir = Path(deps.artifacts.path_for(f"{run_id}/profiling"))
+        configured = (
+            deps.settings.nsys_path
+            if normalised_tool == "nsys"
+            else deps.settings.ncu_path
+        )
+        budget = deps.settings.nsight_timeout_s if timeout_s is None else timeout_s
+        result = profile_target(
+            tool=normalised_tool,
+            run_id=run_id,
+            phase=normalised_phase,
+            target_argv=resolved_target,
+            repo_root=deps.repo_root,
+            output_dir=output_dir,
+            db_path=deps.settings.profile_db_file,
+            configured_path=configured or None,
+            timeout_s=max(1.0, min(float(budget), 900.0)),
+        )
+        return result
+
+    def query_profile_history(run_id: str, limit: int = 20) -> dict[str, Any]:
+        """Read recorded current/patched profiles and their comparison."""
+        if not deps.settings.enable_nsight_profiling:
+            return {
+                "status": "unavailable",
+                "reason": "Nsight profiling is disabled (ENABLE_NSIGHT_PROFILING=false)",
+                "run_id": run_id,
+            }
+
+        path = deps.settings.profile_db_file
+        if not path.exists():
+            return {
+                "status": "ok",
+                "run_id": run_id,
+                "profiles": [],
+                "comparison": None,
+                "source": "profile-db",
+            }
+        if not path.is_file():
+            return {
+                "status": "unavailable",
+                "reason": f"profile database path is not a file: {path}",
+                "run_id": run_id,
+            }
+        try:
+            database = ProfileDatabase(path)
+            records = database.history(run_id, limit)
+            comparison = database.comparison(run_id)
+        except (OSError, ValueError, sqlite3.Error) as exc:
+            return {
+                "status": "unavailable",
+                "reason": f"profile database is unavailable: {type(exc).__name__}: {exc}",
+                "run_id": run_id,
+            }
+
+        return {
+            "status": "ok",
+            "run_id": run_id,
+            "profiles": [record.as_dict() for record in records],
+            "comparison": comparison,
+            "source": "profile-db",
         }
 
     _ALLOWED_OVERRIDES = {
@@ -361,75 +567,14 @@ def register_gpu_tools(registry: ToolRegistry, deps: ToolDeps) -> None:
             "source": "subprocess",
         }
 
-    def run_nsight_profiling(run_id: str, phase: str = "current") -> dict[str, Any]:
-        """Run Nsight Systems (nsys) and Nsight Compute (ncu) on the repository command."""
-        target_argv: list[str] | None = None
-        if deps.tools_mode is LayerMode.LIVE:
-            cuda_source = detect_cuda_target(
-                deps.repo_root,
-                training_command=deps.training_command,
-            )
-            if cuda_source is not None:
-                ext = ".exe" if sys.platform == "win32" else ""
-                bin_path = Path(deps.artifacts.path_for(f"{run_id}/bin/{phase}{ext}"))
-                if not bin_path.is_file():
-                    compiled = compile_cuda_source(
-                        cuda_source,
-                        bin_path,
-                        cwd=deps.repo_root,
-                        timeout_s=deps.settings.verifier_timeout_s,
-                    )
-                    if compiled.get("ok") and compiled.get("binary_path"):
-                        bin_path = Path(compiled["binary_path"])
-                if bin_path.is_file():
-                    target_argv = [str(bin_path)]
-
-        pair = profile_nsight_pair(
-            run_id=run_id,
-            phase=phase,
-            cwd=deps.repo_root,
-            command=deps.training_command,
-            policy=deps.policy,
-            artifacts=deps.artifacts,
-            settings=deps.settings,
-            mode=deps.tools_mode,
-            target_argv=target_argv,
-        )
-        ok = pair["nsys"].get("status") == "ok" or pair["ncu"].get("status") == "ok"
-        return {
-            "status": "ok" if ok else "unavailable",
-            "run_id": run_id,
-            "phase": phase,
-            "nsys": pair["nsys"],
-            "ncu": pair["ncu"],
-            "reason": (
-                None
-                if ok
-                else f"nsys: {pair['nsys'].get('reason')}; ncu: {pair['ncu'].get('reason')}"
-            ),
-            "source": deps.tools_mode.value,
-        }
-
-    def query_profile_history(limit: int = 5) -> dict[str, Any]:
-        """Read recent profiling runs (metrics, nsys, ncu) from the SQL profile database."""
-        db = ProfileDatabase(deps.settings.profile_db)
-        rows = db.latest_profiles(repo_root=deps.repo_root, limit=max(1, min(limit, 20)))
-        if not rows:
-            rows = db.latest_profiles(limit=max(1, min(limit, 20)))
-        return {
-            "status": "ok" if rows else "unavailable",
-            "count": len(rows),
-            "profiles": rows,
-            "reason": None if rows else "no prior profiling runs are stored in the SQL database",
-            "source": "sqlite",
-        }
-
     registry.add(
         name="collect_gpu_telemetry",
         description="Collect current GPU utilisation, memory and temperature.",
         fn=collect_gpu_telemetry,
         permission_level=1,
         agents=(GPU_AGENT,),
+        group="gpu",
+        source="app/tools/gpu_tools.py",
     )
     registry.add(
         name="capture_profiler_trace",
@@ -437,20 +582,8 @@ def register_gpu_tools(registry: ToolRegistry, deps: ToolDeps) -> None:
         fn=capture_profiler_trace,
         permission_level=1,
         agents=(GPU_AGENT,),
-    )
-    registry.add(
-        name="run_nsight_profiling",
-        description="Profile the configured workload with Nsight Systems (nsys) and Nsight Compute (ncu).",
-        fn=run_nsight_profiling,
-        permission_level=1,
-        agents=(GPU_AGENT,),
-    )
-    registry.add(
-        name="query_profile_history",
-        description="Query prior nsys, ncu, and benchmark records from the SQL profile database.",
-        fn=query_profile_history,
-        permission_level=1,
-        agents=(GPU_AGENT,),
+        group="gpu",
+        source="app/tools/gpu_tools.py",
     )
     registry.add(
         name="run_training_benchmark",
@@ -458,6 +591,8 @@ def register_gpu_tools(registry: ToolRegistry, deps: ToolDeps) -> None:
         fn=run_training_benchmark,
         permission_level=1,
         agents=(GPU_AGENT,),
+        group="gpu",
+        source="app/tools/gpu_tools.py",
     )
     registry.add(
         name="benchmark_config_override",
@@ -468,6 +603,33 @@ def register_gpu_tools(registry: ToolRegistry, deps: ToolDeps) -> None:
         fn=benchmark_config_override,
         permission_level=1,
         agents=(GPU_AGENT,),
+        group="gpu",
+        source="app/tools/gpu_tools.py",
+    )
+    registry.add(
+        name="run_nsight_profiling",
+        description=(
+            "Profile a bounded Python or CUDA target with Nsight Systems or Nsight "
+            "Compute and record the parsed counters. Returns unavailable when the "
+            "profiler or GPU is absent; profiling is gated by ENABLE_NSIGHT_PROFILING."
+        ),
+        fn=run_nsight_profiling,
+        permission_level=1,
+        agents=(GPU_AGENT,),
+        group="gpu",
+        source="app/tools/nsight.py",
+    )
+    registry.add(
+        name="query_profile_history",
+        description=(
+            "Read the recorded current and patched profiles for a run and the "
+            "deterministic speedup/correctness comparison."
+        ),
+        fn=query_profile_history,
+        permission_level=1,
+        agents=(GPU_AGENT,),
+        group="gpu",
+        source="app/tools/gpu_tools.py",
     )
 
 

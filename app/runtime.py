@@ -32,6 +32,7 @@ from app.tools.policy import PathPolicy
 from app.tools.registry import ToolDeps, build_tool_registry
 
 _RUN_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
+_ORCHESTRATOR_ID = re.compile(r"^[a-z][a-z0-9_-]{0,63}$")
 
 
 @dataclass
@@ -45,6 +46,8 @@ class RunRequest:
     training_command: str | None = None
     log_path: str | None = None
     log_dir: str | None = None
+    orchestrator: str = "investigation"
+    tools_mode: LayerMode | None = None
 
     @classmethod
     def from_incident(cls, payload: dict[str, Any], settings: Settings) -> RunRequest:
@@ -57,13 +60,32 @@ class RunRequest:
             raise ConfigError("incident text is required")
 
         repo_value = payload.get("repo_root") or settings.repository_root
-        repo_root = Path(repo_value)
+        repo_root = Path(repo_value).expanduser()
         if not repo_root.is_absolute():
-            repo_root = (settings.fixture_root.parent / repo_root).resolve()
+            repo_root = settings.fixture_root.parent / repo_root
+        repo_root = repo_root.resolve()
+        if not repo_root.is_dir():
+            raise ConfigError(f"repository root does not exist: {repo_root}")
+        if settings.allowed_repo_roots and not any(
+            repo_root == root or repo_root.is_relative_to(root) for root in settings.allowed_repo_roots
+        ):
+            raise ConfigError(f"repository root is outside the configured allowlist: {repo_root}")
 
         scripts = payload.get("existing_script_paths") or []
         if not isinstance(scripts, list) or not all(isinstance(item, str) for item in scripts):
             raise ConfigError("existing_script_paths must be a list of repository-relative paths")
+
+        orchestrator = str(payload.get("orchestrator") or "investigation").strip()
+        if not _ORCHESTRATOR_ID.match(orchestrator):
+            raise ConfigError("orchestrator must be a lowercase identifier")
+
+        tools_mode: LayerMode | None = None
+        raw_tools_mode = payload.get("tools_mode")
+        if raw_tools_mode not in (None, ""):
+            try:
+                tools_mode = LayerMode(str(raw_tools_mode).strip().lower())
+            except ValueError as exc:
+                raise ConfigError("tools_mode must be one of: live, fixture") from exc
 
         return cls(
             run_id=run_id,
@@ -75,6 +97,8 @@ class RunRequest:
             training_command=payload.get("training_command"),
             log_path=payload.get("log_path"),
             log_dir=payload.get("log_dir"),
+            orchestrator=orchestrator,
+            tools_mode=tools_mode,
         )
 
 
@@ -208,6 +232,8 @@ def build_context(
                 permission_level=1,
                 agents=agents,
                 origin="mcp",
+                group="mcp",
+                source=f"mcp:{module}",
                 args_schema=mcp.args_schema(tool.name),
             )
         context.mcp = mcp

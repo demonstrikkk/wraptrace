@@ -9,6 +9,11 @@ from typing import Any
 
 from langgraph.runtime import Runtime
 
+from app.evidence.patch_lifecycle import (
+    PatchLifecycleError,
+    PatchLifecycleState,
+    PatchLifecycleStore,
+)
 from app.evidence.profile_db import ProfileDatabase, compute_profile_comparison
 from app.graph.context import RunContext
 from app.graph.state import WarpTraceState
@@ -55,6 +60,29 @@ _REPAIR_INSTRUCTIONS = {
 }
 
 
+def _lifecycle_store(ctx: RunContext) -> PatchLifecycleStore:
+    return PatchLifecycleStore(ctx.settings.artifact_root / "patch_lifecycle.sqlite3")
+
+
+def _transition(
+    ctx: RunContext,
+    target: PatchLifecycleState,
+    *,
+    expected: PatchLifecycleState | None = None,
+    details: dict[str, Any] | None = None,
+) -> str | None:
+    try:
+        record = _lifecycle_store(ctx).transition(
+            ctx.run_id,
+            target,
+            expected=expected,
+            details=details,
+        )
+    except PatchLifecycleError:
+        return None
+    return str(record["state"])
+
+
 def _baseline_metrics(ctx: RunContext, state: WarpTraceState) -> dict[str, Any]:
     current = (state.get("reproduction_result") or {}).get("metrics")
     if isinstance(current, dict) and current:
@@ -83,12 +111,18 @@ def verify(state: WarpTraceState, runtime: Runtime[RunContext]) -> dict[str, Any
                 "reason": "no patched worktree was available",
                 "blocked_by_fixture": False,
             },
+            "patch_lifecycle_state": state.get("patch_lifecycle_state"),
             "run_status": "failed",
             "current_node": "verify",
         }
 
-    worktree_path = Path(worktree)
-    result = run_verification(ctx, worktree_path, state)
+    _transition(
+        ctx,
+        PatchLifecycleState.VERIFYING,
+        expected=PatchLifecycleState.APPLIED_TO_COPY,
+        details={"worktree": worktree},
+    )
+    result = run_verification(ctx, Path(worktree), state)
 
     for gate in result.gates:
         add_evidence(
@@ -111,7 +145,7 @@ def verify(state: WarpTraceState, runtime: Runtime[RunContext]) -> dict[str, Any
     if ctx.settings.enable_nsight_profiling and result.status != "REJECT":
         target_argv: list[str] | None = None
         cuda_source = detect_cuda_target(
-            worktree_path,
+            Path(worktree),
             training_command=state.get("training_command"),
             existing_script_paths=state.get("existing_script_paths"),
         )
@@ -124,9 +158,9 @@ def verify(state: WarpTraceState, runtime: Runtime[RunContext]) -> dict[str, Any
         patched_nsight = profile_nsight_pair(
             run_id=ctx.run_id,
             phase="patched",
-            cwd=worktree_path,
+            cwd=Path(worktree),
             command=state.get("training_command"),
-            policy=PathPolicy(worktree_path),
+            policy=PathPolicy(Path(worktree)),
             artifacts=ctx.artifacts,
             settings=ctx.settings,
             mode=ctx.modes.tools,
@@ -163,18 +197,36 @@ def verify(state: WarpTraceState, runtime: Runtime[RunContext]) -> dict[str, Any
     )
 
     artifact = ctx.artifacts.write_json(ctx.run_id, "verification.json", result.model_dump())
+    target_state = {
+        "PASS": PatchLifecycleState.VERIFICATION_PASSED,
+        "REJECT": PatchLifecycleState.VERIFICATION_FAILED,
+        "INCONCLUSIVE": PatchLifecycleState.VERIFICATION_INCONCLUSIVE,
+    }[result.status]
+    lifecycle_state = _transition(
+        ctx,
+        target_state,
+        expected=PatchLifecycleState.VERIFYING,
+        details={
+            "status": result.status,
+            "verification": result.model_dump(),
+            "artifact_path": artifact,
+            "worktree": worktree,
+        },
+    )
 
     ctx.emit(
         "verify",
         f"verdict {result.status} ({len(result.failed_gates)} failed gate(s))",
         status=result.status,
         blocked_by_fixture=result.blocked_by_fixture,
+        lifecycle_state=lifecycle_state,
         patched_profile_id=patched_profile_id,
         highlights=comparison.get("highlights", []),
     )
 
     return {
         "verification_result": {**result.model_dump(), "artifact_path": artifact},
+        "patch_lifecycle_state": lifecycle_state,
         "patched_nsight": patched_nsight,
         "patched_profile_id": patched_profile_id,
         "profile_comparison": comparison,
@@ -187,9 +239,11 @@ def verify(state: WarpTraceState, runtime: Runtime[RunContext]) -> dict[str, Any
 def retry_router(state: WarpTraceState, runtime: Runtime[RunContext]) -> str:
     result = state.get("verification_result") or {}
     status = result.get("status")
-    if status != "REJECT":
-        if status in {"PASS", "INCONCLUSIVE"} and (state.get("candidate_patch") or {}).get("diff"):
+    if status in {"PASS", "INCONCLUSIVE"}:
+        if (state.get("candidate_patch") or {}).get("diff"):
             return "approval_gate"
+        return "final_report"
+    if status != "REJECT":
         return "final_report"
 
     category = str(result.get("failure_category") or "UNKNOWN")
@@ -203,6 +257,19 @@ def retry_router(state: WarpTraceState, runtime: Runtime[RunContext]) -> str:
 
     attempt = int(state.get("repair_attempt") or 0)
     if attempt < runtime.context.settings.max_repair_attempts:
+        previous = state.get("retry_context") or {}
+        previous_patch = previous.get("previous_patch") or {}
+        current_patch = state.get("candidate_patch") or {}
+        previous_diff = previous_patch.get("diff")
+        current_diff = current_patch.get("diff")
+        if previous_diff and current_diff and previous_diff == current_diff:
+            runtime.context.emit(
+                "retry_router",
+                "no retry: the repair produced the same patch that just failed",
+                category=category,
+                attempt=attempt,
+            )
+            return "final_report"
         return "retry_prepare"
     return "final_report"
 

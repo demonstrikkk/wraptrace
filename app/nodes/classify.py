@@ -13,7 +13,7 @@ from langgraph.runtime import Runtime
 from app.graph.context import RunContext
 from app.graph.state import WarpTraceState
 from app.models.schemas import IncidentType, RoutingTarget, SpecialistResult
-from app.nodes.common import add_evidence, evidence_snapshot
+from app.nodes.common import add_evidence, evidence_snapshot, first_sie_response
 from app.sie_requests import classification_request
 from app.tools.cuda_runner import detect_cuda_target
 
@@ -70,12 +70,19 @@ _VALID_TYPES = set(ROUTING)
 
 
 def _top_classification(response: dict[str, Any]) -> tuple[str, float]:
-    classifications = response.get("classifications") or []
+    classifications = response.get("classifications")
+    if not isinstance(classifications, list):
+        return "UNKNOWN", 0.0
     best_label = "UNKNOWN"
     best_score = 0.0
     for entry in classifications:
+        if not isinstance(entry, dict):
+            continue
         label = str(entry.get("label", "")).strip()
-        score = float(entry.get("score") or 0.0)
+        try:
+            score = float(entry.get("score") or 0.0)
+        except (TypeError, ValueError):
+            continue
         if score > best_score:
             best_label, best_score = label, score
     if best_label not in _VALID_TYPES:
@@ -88,25 +95,45 @@ def classify_incident(state: WarpTraceState, runtime: Runtime[RunContext]) -> di
     text = state.get("incident_text_sanitized") or state.get("incident_text") or ""
     request = classification_request(ctx.settings, ctx.run_id, text)
 
-    response = ctx.sie.extract(
+    responses = ctx.sie.extract(
         request["model"],
         request["items"],
         labels=request["labels"],
         instruction=request["instruction"],
-    )[0]
+    )
+    response, sie_error = first_sie_response(responses, boundary="classification")
+    response = response or {}
 
-    incident_type, confidence = _top_classification(response)
+    classifications = response.get("classifications")
+    if classifications is None:
+        classifications = []
+    elif not isinstance(classifications, list):
+        classifications = []
+        sie_error = sie_error or "SIE returned malformed classifications"
+    elif any(not isinstance(entry, dict) for entry in classifications):
+        classifications = [entry for entry in classifications if isinstance(entry, dict)]
+        sie_error = sie_error or "SIE returned a malformed classification"
+    if sie_error is None:
+        response_error = response.get("error")
+        sie_error = str(response_error) if response_error else None
+
+    incident_type, confidence = _top_classification({"classifications": classifications})
     needs_human = incident_type == "UNKNOWN" or confidence < 0.4
     raw_label, raw_confidence = incident_type, confidence
     cuda_fallback = False
-    if needs_human and detect_cuda_target(
-        ctx.repo_root,
-        training_command=state.get("training_command"),
-        existing_script_paths=state.get("existing_script_paths"),
-    ):
-        incident_type = "THROUGHPUT_REGRESSION"
-        needs_human = False
-        cuda_fallback = True
+    if needs_human:
+        try:
+            cuda_target = detect_cuda_target(
+                ctx.repo_root,
+                training_command=state.get("training_command"),
+                existing_script_paths=state.get("existing_script_paths"),
+            )
+        except Exception:  # noqa: BLE001 - discovery must not break classification
+            cuda_target = None
+        if cuda_target:
+            incident_type = "THROUGHPUT_REGRESSION"
+            needs_human = False
+            cuda_fallback = True
 
     extracted = state.get("extracted_fields") or {}
     suspected = []
@@ -124,16 +151,28 @@ def classify_incident(state: WarpTraceState, runtime: Runtime[RunContext]) -> di
         model_id=request["model"],
     )
 
-    note = " (routed via CUDA target)" if cuda_fallback else (" (human review required)" if needs_human else "")
+    note = (
+        " (routed via CUDA target)"
+        if cuda_fallback
+        else (" (human review required)" if needs_human else "")
+    )
+    if sie_error:
+        summary = f"SIE classification unavailable: {sie_error}"
+    else:
+        summary = f"SIE classified {raw_label} at {raw_confidence:.2f} confidence{note}"
     add_evidence(
         ctx,
         key="sie.classification",
         kind="specialist",
         source=request["model"],
-        summary=f"SIE classified {raw_label} at {raw_confidence:.2f} confidence{note}",
+        summary=summary,
         weight_class="extraction",
-        detail=decision.model_dump(),
-        trusted=confidence >= 0.4,
+        detail={
+            **decision.model_dump(),
+            "cuda_fallback": cuda_fallback,
+            "sie_error": sie_error,
+        },
+        trusted=sie_error is None and (confidence >= 0.4 or cuda_fallback),
         source_mode=ctx.sie.mode,
     )
 

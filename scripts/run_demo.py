@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import shutil
 import sys
 from pathlib import Path
 
@@ -19,14 +20,23 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from git import Repo  # noqa: E402
 from langgraph.checkpoint.memory import InMemorySaver  # noqa: E402
 from langgraph.types import Command  # noqa: E402
 
 from app.config.settings import Settings  # noqa: E402
 from app.demo_repo import ensure_demo_history, write_incident_shas  # noqa: E402
+from app.evidence.patch_lifecycle import PatchLifecycleStore  # noqa: E402
 from app.runtime import RunRequest, build_runtime, initial_state, run_config  # noqa: E402
 
 INCIDENT = ROOT / "fixtures" / "incidents" / "throughput-regression.json"
+
+
+def _reset_demo_run(settings: Settings, run_id: str) -> None:
+    run_dir = settings.artifact_root / run_id
+    if run_dir.is_dir():
+        shutil.rmtree(run_dir)
+    PatchLifecycleStore(settings.artifact_root / "patch_lifecycle.sqlite3").reset_run(run_id)
 
 
 def _print_events(context, seen: int) -> int:
@@ -62,11 +72,14 @@ def main() -> int:
     if updates:
         settings = settings.model_copy(update=updates)
 
-    base, target = ensure_demo_history(ROOT / "fixtures" / "repo", ROOT / "fixtures" / "repo_src")
+    demo_repo = ROOT / "fixtures" / "repo"
+    base, target = ensure_demo_history(demo_repo, ROOT / "fixtures" / "repo_src")
+    Repo(demo_repo).git.reset("--hard", target)
     write_incident_shas(INCIDENT, base, target)
 
     payload = json.loads(INCIDENT.read_text(encoding="utf-8"))
     request = RunRequest.from_incident(payload, settings)
+    _reset_demo_run(settings, request.run_id)
 
     graph, context = build_runtime(settings, request, checkpointer=InMemorySaver())
     config = run_config(request.run_id)

@@ -12,7 +12,7 @@ from langgraph.runtime import Runtime
 
 from app.graph.context import RunContext
 from app.graph.state import WarpTraceState
-from app.nodes.common import add_evidence, evidence_snapshot
+from app.nodes.common import add_evidence, evidence_snapshot, first_sie_response
 from app.sie_requests import extraction_request
 
 _LABEL_TO_FIELD = {
@@ -50,18 +50,31 @@ def extract_incident(state: WarpTraceState, runtime: Runtime[RunContext]) -> dic
             pass
 
     request = extraction_request(ctx.settings, ctx.run_id, text)
-    response = ctx.sie.extract(
+    responses = ctx.sie.extract(
         request["model"],
         request["items"],
         labels=request["labels"],
         instruction=request["instruction"],
-    )[0]
+    )
+    response, error = first_sie_response(responses, boundary="extraction")
+    response = response or {}
+
+    entities = response.get("entities")
+    if entities is None:
+        entities = []
+    elif not isinstance(entities, list):
+        entities = []
+        error = error or "SIE returned malformed entities"
+    if error is None:
+        error = response.get("error")
 
     fields: dict[str, list[str]] = {name: [] for name in _LABEL_TO_FIELD.values()}
     raw_entities: list[dict[str, Any]] = []
-    error = response.get("error")
 
-    for entity in response.get("entities") or []:
+    for entity in entities:
+        if not isinstance(entity, dict):
+            error = error or "SIE returned a malformed entity"
+            continue
         label = str(entity.get("label", "")).strip().lower()
         value = str(entity.get("text", "")).strip()
         if not value:

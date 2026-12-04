@@ -1,0 +1,851 @@
+import {
+  AlertTriangle,
+  ArrowUpRight,
+  ClipboardCheck,
+  Download,
+  ExternalLink,
+  FileJson,
+  FileText,
+  FlaskConical,
+  Gauge,
+  GitPullRequest,
+  History,
+  ListTree,
+  RefreshCw,
+  ScrollText,
+  ShieldCheck,
+} from "lucide-react";
+import { useMemo, useState } from "react";
+import { Link, useParams } from "react-router-dom";
+import { useDataMode } from "../data/DataModeProvider";
+import { useRun } from "../hooks/useRun";
+import { useRunProfiles } from "../hooks/useRunProfiles";
+import { isVerification } from "../components/report/VerificationGates";
+import {
+  formatDateTime,
+  formatDuration,
+  formatNumber,
+  humanize,
+  stringifyValue,
+} from "../lib/utils";
+import { PageHeader } from "../components/layout/PageHeader";
+import { ErrorState } from "../components/layout/ErrorState";
+import { InvestigationTimeline } from "../components/investigation/InvestigationTimeline";
+import { PipelineStages } from "../components/investigation/PipelineStages";
+import { WorkflowRail } from "../components/investigation/WorkflowRail";
+import { ApprovalDialog } from "../components/report/ApprovalDialog";
+import {
+  ApprovalDecisionNotice,
+  ApprovalRequestCard,
+} from "../components/report/ApprovalRequestCard";
+import { EvidenceList } from "../components/report/EvidenceList";
+import { HistoricalMatches } from "../components/report/HistoricalMatches";
+import { HypothesisList } from "../components/report/HypothesisList";
+import { LogIntelligencePanel } from "../components/report/LogIntelligencePanel";
+import { ProfilingPanel } from "../components/report/ProfilingPanel";
+import { Badge } from "../components/ui/Badge";
+import { Button } from "../components/ui/Button";
+import { Callout } from "../components/ui/Callout";
+import { AnimatedMeter, CommandPage, Reveal } from "../components/ui/CommandKit";
+import { CopyButton } from "../components/ui/CopyButton";
+import { DefinitionList } from "../components/ui/DefinitionList";
+import { EmptyState, Panel, PanelHeader } from "../components/ui/Panel";
+import { SkeletonRows } from "../components/ui/Skeleton";
+import {
+  ConsensusBadge,
+  ModeBadge,
+  RunStatusBadge,
+  SeverityBadge,
+  VerdictBadge,
+} from "../components/ui/StatusBadge";
+import { Tabs } from "../components/ui/Tabs";
+import type { RunSnapshot } from "../types/api";
+
+type ReportTab =
+  | "diagnosis"
+  | "evidence"
+  | "hypotheses"
+  | "logs"
+  | "history"
+  | "profiling";
+
+export function InvestigationWorkspacePage() {
+  const { runId } = useParams<{ runId: string }>();
+  const run = useRun(runId);
+  const profiles = useRunProfiles(runId);
+  const { client, isLive, isDemo } = useDataMode();
+  const [tab, setTab] = useState<ReportTab>("diagnosis");
+  const [approvalMode, setApprovalMode] = useState<"approve" | "reject" | null>(null);
+  const [decisionNotice, setDecisionNotice] = useState<{
+    approved: boolean;
+    approver: string;
+    comment: string;
+  } | null>(null);
+
+  const snapshot = run.snapshot;
+  const report = snapshot?.final_report ?? null;
+  const verification = report && isVerification(report.verification) ? report.verification : null;
+  const approvalRequest = snapshot?.approval_request ?? null;
+
+  const elapsed = useMemo(() => {
+    if (!snapshot?.created_at || !snapshot.finished_at) {
+      return report?.metrics.metrics.elapsed_s ?? null;
+    }
+    const start = new Date(snapshot.created_at).getTime();
+    const end = new Date(snapshot.finished_at).getTime();
+    if (Number.isNaN(start) || Number.isNaN(end)) return null;
+    return Math.max(0, (end - start) / 1000);
+  }, [snapshot, report]);
+
+  const budgets = snapshot?.budgets ?? report?.metrics.budgets ?? null;
+
+  if (!runId) {
+    return <ErrorState message="No run identifier was provided." />;
+  }
+
+  function handleDecision(next: RunSnapshot) {
+    run.applySnapshot(next);
+    const decision = next.approval_decision;
+    setDecisionNotice({
+      approved: decision?.approved ?? approvalMode === "approve",
+      approver: decision?.approver ?? "operator",
+      comment: decision?.comment ?? "",
+    });
+    setApprovalMode(null);
+  }
+
+  const tabs = [
+    { value: "diagnosis" as const, label: "Diagnosis" },
+    { value: "evidence" as const, label: "Evidence", count: report?.evidence.length ?? 0 },
+    { value: "hypotheses" as const, label: "Hypotheses", count: report?.hypotheses.length ?? 0 },
+    {
+      value: "logs" as const,
+      label: "Logs",
+      count: report?.log_intelligence.groups.length ?? 0,
+    },
+    {
+      value: "history" as const,
+      label: "History",
+      count: report?.historical_intelligence.matches.length ?? 0,
+    },
+    {
+      value: "profiling" as const,
+      label: "Profiling",
+      count: profiles.data?.profiles.length,
+    },
+  ];
+
+  const artifactItems = report
+    ? [
+        { label: "report.json", path: report.artifact_path, icon: <FileJson className="h-3 w-3" /> },
+        {
+          label: "report.md",
+          path: report.markdown_artifact,
+          icon: <FileText className="h-3 w-3" />,
+        },
+        {
+          label: "metrics.json",
+          path: report.metrics_artifact,
+          icon: <Gauge className="h-3 w-3" />,
+        },
+        {
+          label: "patch.diff",
+          path: report.patch.diff_artifact,
+          icon: <GitPullRequest className="h-3 w-3" />,
+        },
+        {
+          label: "verification.json",
+          path: verification?.artifact_path ?? null,
+          icon: <ShieldCheck className="h-3 w-3" />,
+        },
+        {
+          label: "log_analysis.json",
+          path: report.log_intelligence.artifact,
+          icon: <ScrollText className="h-3 w-3" />,
+        },
+      ].filter((item) => Boolean(item.path))
+    : [];
+
+  return (
+    <CommandPage className="space-y-5">
+      <PageHeader
+        backTo="/investigations"
+        backLabel="All investigations"
+        eyebrow="Investigation workspace"
+        title={<span className="mono">{runId}</span>}
+        description={
+          report
+            ? report.incident.text
+            : snapshot
+              ? "Waiting for the backend to finish this investigation. The event stream attaches automatically while the run is active."
+              : "Loading the investigation record."
+        }
+        actions={
+          <>
+            <CopyButton value={runId} label="Copy run ID" />
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={run.reload}
+              loading={run.loading}
+              aria-label="Refresh investigation"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+            </Button>
+            {report && isLive ? (
+              <>
+                <Button asChild size="sm" variant="outline">
+                  <a
+                    href={client.reportMarkdownUrl(runId)}
+                    target="_blank"
+                    rel="noreferrer"
+                    title="Open the Markdown report"
+                  >
+                    <FileText className="h-3.5 w-3.5" />
+                    Markdown
+                  </a>
+                </Button>
+                <Button asChild size="sm" variant="outline">
+                  <a
+                    href={client.reportJsonUrl(runId)}
+                    target="_blank"
+                    rel="noreferrer"
+                    title="Open the JSON report"
+                  >
+                    <FileJson className="h-3.5 w-3.5" />
+                    JSON
+                  </a>
+                </Button>
+              </>
+            ) : null}
+          </>
+        }
+        meta={
+          snapshot ? (
+            <>
+              <RunStatusBadge status={snapshot.status} />
+              <ModeBadge mode={snapshot.run_mode} />
+              {verification ? <VerdictBadge verdict={verification.status} /> : null}
+              {report ? <ConsensusBadge status={report.diagnosis.consensus_status} /> : null}
+              {report ? <SeverityBadge severity={report.incident.severity} /> : null}
+              <span className="text-2xs text-ivory-600">
+                started {formatDateTime(snapshot.created_at)}
+              </span>
+            </>
+          ) : null
+        }
+      />
+
+      {run.error ? <ErrorState message={run.error} onRetry={run.reload} /> : null}
+      {snapshot?.error ? (
+        <Callout tone="danger" title="Run failed">
+          {snapshot.error}
+        </Callout>
+      ) : null}
+
+      {snapshot ? (
+        <Reveal delay={0.04}>
+          <WorkflowRail events={run.events} status={snapshot.status} />
+        </Reveal>
+      ) : null}
+
+      {run.loading && !snapshot ? (
+        <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_22rem]">
+          <div className="space-y-4">
+            <Panel className="p-4">
+              <SkeletonRows rows={5} />
+            </Panel>
+            <Panel className="h-80 p-4">
+              <SkeletonRows rows={8} />
+            </Panel>
+          </div>
+          <Panel className="p-4">
+            <SkeletonRows rows={10} />
+          </Panel>
+        </div>
+      ) : !snapshot ? (
+        !run.error ? (
+          <EmptyState title="Investigation not found" description="The backend did not return this run." />
+        ) : null
+      ) : (
+        <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_22rem]">
+          <div className="min-w-0 space-y-4">
+            {decisionNotice ? (
+              <ApprovalDecisionNotice
+                approved={decisionNotice.approved}
+                approver={decisionNotice.approver}
+                comment={decisionNotice.comment}
+                demo={isDemo}
+              />
+            ) : null}
+
+            {approvalRequest ? (
+              <ApprovalRequestCard
+                runId={runId}
+                request={approvalRequest}
+                onApprove={() => setApprovalMode("approve")}
+                onReject={() => setApprovalMode("reject")}
+              />
+            ) : null}
+
+            {report ? (
+              <Panel>
+                <PanelHeader
+                  title="Incident"
+                  eyebrow={humanize(report.incident.type ?? "unclassified")}
+                  description="The normalised incident record that anchored the investigation."
+                  icon={<AlertTriangle className="h-4 w-4" />}
+                  actions={
+                    <>
+                      <ModeBadge mode={report.run_mode} />
+                      {report.incident.confidence !== null ? (
+                        <Badge tone="neutral" mono>
+                          confidence {report.incident.confidence.toFixed(2)}
+                        </Badge>
+                      ) : null}
+                    </>
+                  }
+                />
+                <div className="space-y-3 p-4">
+                  <p className="whitespace-pre-wrap text-xs leading-relaxed text-ivory-300">
+                    {report.incident.text}
+                  </p>
+                  <DefinitionList
+                    columns={2}
+                    items={[
+                      { term: "Repository", value: report.incident.repository ?? "—", mono: true },
+                      { term: "Severity", value: report.incident.severity ?? "—" },
+                      { term: "Base SHA", value: report.incident.base_sha ?? "—", mono: true },
+                      { term: "Target SHA", value: report.incident.target_sha ?? "—", mono: true },
+                    ]}
+                  />
+                </div>
+              </Panel>
+            ) : null}
+
+            <Panel className="overflow-hidden">
+              <PanelHeader
+                title="Investigation timeline"
+                eyebrow="Server-sent events"
+                description="Real graph nodes as they complete. Unknown or malformed events are counted, never fabricated."
+                icon={<ListTree className="h-4 w-4" />}
+                actions={
+                  run.malformedCount > 0 ? (
+                    <Badge tone="rust">{run.malformedCount} malformed</Badge>
+                  ) : null
+                }
+              />
+              <div className="h-[22rem]">
+                <InvestigationTimeline
+                  runId={runId}
+                  events={run.events}
+                  stream={run.stream}
+                  malformedCount={run.malformedCount}
+                  className="h-full"
+                  emptyTitle={snapshot.status === "queued" ? "Queued" : "No events archived"}
+                  emptyDescription={
+                    snapshot.status === "queued"
+                      ? "The run is queued and has not emitted its first event yet."
+                      : "The backend did not expose an archived event log for this run."
+                  }
+                />
+              </div>
+            </Panel>
+
+            {!report ? (
+              <Panel>
+                <EmptyState
+                  icon={<FlaskConical className="h-5 w-5" />}
+                  title={
+                    snapshot.status === "awaiting_approval"
+                      ? "Blocked at the human gate"
+                      : snapshot.status === "failed"
+                        ? "No report produced"
+                        : "Report pending"
+                  }
+                  description={
+                    snapshot.status === "awaiting_approval"
+                      ? "The candidate has been applied and verified in an isolated copy. It is paused until an operator approves or rejects promotion."
+                      : snapshot.status === "failed"
+                        ? "The run ended before a report could be written. See the failure message and timeline above."
+                        : "The final report will appear as soon as the backend writes it."
+                  }
+                />
+              </Panel>
+            ) : (
+              <Panel>
+                <div className="flex flex-wrap items-center gap-2 border-b border-graphite-700/60 px-3 py-2.5">
+                  <Tabs items={tabs} value={tab} onChange={setTab} ariaLabel="Report sections" />
+                  <div className="ml-auto flex items-center gap-2">
+                    {report.patch.proposed ? (
+                      <Button asChild size="xs" variant="outline">
+                        <Link to={`/patches/${encodeURIComponent(runId)}`}>
+                          <GitPullRequest className="h-3 w-3" />
+                          Patch
+                        </Link>
+                      </Button>
+                    ) : null}
+                    <Button asChild size="xs" variant="outline">
+                      <Link to={`/verification/${encodeURIComponent(runId)}`}>
+                        <ShieldCheck className="h-3 w-3" />
+                        Verification
+                      </Link>
+                    </Button>
+                  </div>
+                </div>
+
+                <div className="p-4">
+                  {tab === "diagnosis" ? (
+                    <div className="space-y-4">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <ConsensusBadge status={report.diagnosis.consensus_status} />
+                        {report.diagnosis.next_action ? (
+                          <Badge tone="brass" mono>
+                            {report.diagnosis.next_action}
+                          </Badge>
+                        ) : null}
+                        {report.diagnosis.root_cause_hypothesis_id ? (
+                          <Badge tone="steel" mono>
+                            root cause {report.diagnosis.root_cause_hypothesis_id}
+                          </Badge>
+                        ) : null}
+                        <span className="ml-auto text-2xs text-ivory-600">
+                          {report.hypotheses.length} hypotheses · {report.evidence.length} evidence
+                        </span>
+                      </div>
+
+                      <div>
+                        <div className="label-caps mb-1">Agreed diagnosis</div>
+                        <p className="text-sm leading-relaxed text-ivory-200">
+                          {report.diagnosis.agreed_diagnosis ??
+                            "No agreed diagnosis was reached. Review the hypotheses and missing evidence."}
+                        </p>
+                      </div>
+                      {report.diagnosis.rationale ? (
+                        <div>
+                          <div className="label-caps mb-1">Rationale</div>
+                          <p className="text-xs leading-relaxed text-ivory-400">
+                            {report.diagnosis.rationale}
+                          </p>
+                        </div>
+                      ) : null}
+
+                      <div className="grid gap-3 md:grid-cols-2">
+                        <div className="rounded-sm border border-rust-400/20 bg-rust-500/[0.04] p-3">
+                          <div className="label-caps mb-1.5 text-rust-300">Dissent</div>
+                          {report.diagnosis.dissent.length > 0 ? (
+                            <ul className="space-y-1.5 text-[11px] leading-relaxed text-ivory-400">
+                              {report.diagnosis.dissent.map((item, index) => (
+                                <li key={index} className="flex gap-1.5">
+                                  <span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-rust-400/70" />
+                                  <span>{item}</span>
+                                </li>
+                              ))}
+                            </ul>
+                          ) : (
+                            <p className="text-[11px] text-ivory-600">No dissent recorded.</p>
+                          )}
+                        </div>
+                        <div className="rounded-sm border border-brass-500/20 bg-brass-500/[0.04] p-3">
+                          <div className="label-caps mb-1.5 text-brass-300">Missing evidence</div>
+                          {report.diagnosis.missing_evidence.length > 0 ? (
+                            <ul className="space-y-1.5 text-[11px] leading-relaxed text-ivory-400">
+                              {report.diagnosis.missing_evidence.map((item, index) => (
+                                <li key={index} className="flex gap-1.5">
+                                  <span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-brass-400/70" />
+                                  <span>{item}</span>
+                                </li>
+                              ))}
+                            </ul>
+                          ) : (
+                            <p className="text-[11px] text-ivory-600">No missing evidence listed.</p>
+                          )}
+                        </div>
+                      </div>
+
+                      {report.experiments.length > 0 ? (
+                        <div>
+                          <div className="label-caps mb-2">Experiments</div>
+                          <div className="grid gap-3 md:grid-cols-2">
+                            {report.experiments.map((experiment, index) => (
+                              <div
+                                key={index}
+                                className="rounded-sm border border-graphite-700/70 bg-graphite-925/50 p-3"
+                              >
+                                <div className="flex items-center gap-2">
+                                  <FlaskConical className="h-3.5 w-3.5 text-ivory-500" />
+                                  <span className="text-xs font-medium text-ivory-200">
+                                    {humanize(experiment.status ?? "experiment")}
+                                  </span>
+                                  {experiment.artifact_path && isLive ? (
+                                    <a
+                                      href={client.artifactUrl(runId, experiment.artifact_path)}
+                                      target="_blank"
+                                      rel="noreferrer"
+                                      className="ml-auto inline-flex items-center gap-1 text-[10px] text-brass-200"
+                                    >
+                                      artifact <ExternalLink className="h-2.5 w-2.5" />
+                                    </a>
+                                  ) : null}
+                                </div>
+                                {experiment.overrides ? (
+                                  <div className="mt-2">
+                                    <div className="label-caps mb-1">Overrides</div>
+                                    <pre className="max-h-28 overflow-auto rounded-xs bg-graphite-950/60 p-2 font-mono text-[10px] text-ivory-400">
+                                      {stringifyValue(experiment.overrides)}
+                                    </pre>
+                                  </div>
+                                ) : null}
+                                {experiment.metrics ? (
+                                  <div className="mt-2">
+                                    <div className="label-caps mb-1">Metrics</div>
+                                    <pre className="max-h-32 overflow-auto rounded-xs bg-graphite-950/60 p-2 font-mono text-[10px] text-ivory-400">
+                                      {stringifyValue(experiment.metrics)}
+                                    </pre>
+                                  </div>
+                                ) : null}
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      ) : null}
+
+                      {report.recommendations.length > 0 ? (
+                        <div>
+                          <div className="label-caps mb-2">Recommendations</div>
+                          <ul className="space-y-2">
+                            {report.recommendations.map((recommendation, index) => (
+                              <li
+                                key={index}
+                                className="rounded-sm border border-graphite-700/70 bg-graphite-925/50 p-3"
+                              >
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <Badge
+                                    tone={recommendation.patch_justified ? "brass" : "neutral"}
+                                  >
+                                    {recommendation.patch_justified ? "Patch justified" : "Recommend only"}
+                                  </Badge>
+                                  <span className="text-[11px] text-ivory-600">
+                                    {recommendation.evidence_ids.length} evidence references
+                                  </span>
+                                </div>
+                                <p className="mt-1.5 text-xs leading-relaxed text-ivory-300">
+                                  {recommendation.finding}
+                                </p>
+                                {recommendation.affected_files.length > 0 ? (
+                                  <div className="mt-2 flex flex-wrap gap-1">
+                                    {recommendation.affected_files.map((file) => (
+                                      <span
+                                        key={file}
+                                        className="mono rounded-xs border border-graphite-700 px-1.5 py-0.5 text-[10px] text-ivory-500"
+                                      >
+                                        {file}
+                                      </span>
+                                    ))}
+                                  </div>
+                                ) : null}
+                                {recommendation.risks.length > 0 ? (
+                                  <ul className="mt-2 space-y-1 text-[11px] text-ivory-500">
+                                    {recommendation.risks.map((risk, riskIndex) => (
+                                      <li key={riskIndex}>Risk: {risk}</li>
+                                    ))}
+                                  </ul>
+                                ) : null}
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : null}
+
+                  {tab === "evidence" ? (
+                    <EvidenceList runId={runId} items={report.evidence} />
+                  ) : null}
+
+                  {tab === "hypotheses" ? (
+                    <HypothesisList hypotheses={report.hypotheses} />
+                  ) : null}
+
+                  {tab === "logs" ? (
+                    <LogIntelligencePanel runId={runId} data={report.log_intelligence} />
+                  ) : null}
+
+                  {tab === "profiling" ? (
+                    <ProfilingPanel
+                      data={profiles.data}
+                      loading={profiles.loading}
+                      error={profiles.error}
+                      onReload={profiles.reload}
+                      artifactHref={(path) =>
+                        isLive ? client.artifactUrl(runId, path) : null
+                      }
+                    />
+                  ) : null}
+
+                  {tab === "history" ? (
+                    <div className="space-y-4">
+                      <HistoricalMatches matches={report.historical_intelligence.matches} />
+                      {report.historical_intelligence.verified_fixes.length > 0 ? (
+                        <div>
+                          <div className="label-caps mb-2">Verified fixes from history</div>
+                          <ul className="space-y-2">
+                            {report.historical_intelligence.verified_fixes.map((fix) => (
+                              <li
+                                key={fix.incident_id}
+                                className="rounded-sm border border-sage-500/20 bg-sage-500/[0.04] px-3 py-2"
+                              >
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <Badge tone="sage" dot>
+                                    {fix.fix_verified ? "Verified" : "Unverified"}
+                                  </Badge>
+                                  <span className="mono text-[10px] text-ivory-500">
+                                    {fix.incident_id}
+                                  </span>
+                                </div>
+                                <p className="mt-1 text-xs text-ivory-300">{fix.title ?? fix.fix}</p>
+                                {fix.fix ? (
+                                  <p className="mt-1 text-[11px] leading-relaxed text-ivory-500">
+                                    {fix.fix}
+                                  </p>
+                                ) : null}
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : null}
+                </div>
+              </Panel>
+            )}
+          </div>
+
+          <aside className="min-w-0 space-y-4">
+            <Panel>
+              <PanelHeader
+                title="Run facts"
+                description="Recorded by the API; no client-side estimates."
+                icon={<Gauge className="h-4 w-4" />}
+              />
+              <div className="p-4">
+                <DefinitionList
+                  columns={2}
+                  items={[
+                    { term: "Status", value: <RunStatusBadge status={snapshot.status} /> },
+                    { term: "Mode", value: <ModeBadge mode={snapshot.run_mode} /> },
+                    {
+                      term: "Tool layer",
+                      value: <ModeBadge mode={snapshot.tools_mode ?? snapshot.layer_modes?.tools ?? null} />,
+                    },
+                    { term: "Created", value: formatDateTime(snapshot.created_at), mono: true },
+                    { term: "Finished", value: formatDateTime(snapshot.finished_at), mono: true },
+                    { term: "Elapsed", value: formatDuration(elapsed) },
+                    { term: "Persisted", value: snapshot.persisted ? "yes" : "no" },
+                    { term: "Verdict", value: <VerdictBadge verdict={verification?.status} /> },
+                    {
+                      term: "Consensus",
+                      value: <ConsensusBadge status={report?.diagnosis.consensus_status} />,
+                    },
+                  ]}
+                />
+                {snapshot.approval_decision ? (
+                  <div className="mt-3 border-t border-graphite-700/60 pt-3">
+                    <div className="label-caps mb-1">Operational decision</div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Badge tone={snapshot.approval_decision.approved ? "sage" : "rust"} dot>
+                        {snapshot.approval_decision.approved ? "Approved" : "Rejected"}
+                      </Badge>
+                      <span className="text-[11px] text-ivory-400">
+                        by {snapshot.approval_decision.approver}
+                      </span>
+                    </div>
+                    {snapshot.approval_decision.comment ? (
+                      <p className="mt-1 text-[11px] leading-relaxed text-ivory-500">
+                        {snapshot.approval_decision.comment}
+                      </p>
+                    ) : null}
+                  </div>
+                ) : null}
+              </div>
+            </Panel>
+
+            <Panel>
+              <PanelHeader
+                title="Pipeline"
+                description="Derived from emitted node names."
+                icon={<ListTree className="h-4 w-4" />}
+              />
+              <div className="p-4">
+                <PipelineStages
+                  events={run.events}
+                  status={snapshot.status}
+                  showDescription={false}
+                />
+              </div>
+            </Panel>
+
+            {budgets ? (
+              <Panel>
+                <PanelHeader
+                  title="Budgets"
+                  description="Bounded loops, specialist calls, experiments and repairs."
+                  icon={<Gauge className="h-4 w-4" />}
+                />
+                <div className="space-y-2.5 p-4">
+                  {Object.entries(budgets.limits).map(([key, limit]) => {
+                    const used = budgets.used[key] ?? 0;
+                    const pct = limit > 0 ? Math.min(100, (used / limit) * 100) : 0;
+                    return (
+                      <div key={key}>
+                        <div className="flex items-baseline justify-between gap-2">
+                          <span className="text-[11px] capitalize text-ivory-400">
+                            {key.replace(/_/g, " ")}
+                          </span>
+                          <span className="mono text-[10px] text-ivory-500">
+                            {formatNumber(used)} / {formatNumber(limit)}
+                          </span>
+                        </div>
+                        <AnimatedMeter
+                          value={used}
+                          max={limit}
+                          tone={pct >= 100 ? "rust" : pct >= 75 ? "brass" : "sage"}
+                          className="mt-1.5"
+                        />
+                      </div>
+                    );
+                  })}
+                </div>
+              </Panel>
+            ) : null}
+
+            {report ? (
+              <Panel>
+                <PanelHeader
+                  title="Artifacts"
+                  description={
+                    isLive
+                      ? "Served from the run's artifact directory."
+                      : "Artifact names are shown from the bundled report. Download links require the live API."
+                  }
+                  icon={<Download className="h-4 w-4" />}
+                />
+                <ul className="divide-y divide-graphite-700/50">
+                  {artifactItems.map((item) => {
+                    const href =
+                      isLive && item.path ? client.artifactUrl(runId, item.path) : null;
+                    return (
+                      <li key={item.label} className="flex items-center gap-2 px-4 py-2.5">
+                        <span className="text-ivory-500">{item.icon}</span>
+                        <span className="mono truncate text-[11px] text-ivory-400">
+                          {item.label}
+                        </span>
+                        {href ? (
+                          <a
+                            href={href}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="ml-auto inline-flex items-center gap-1 text-[10px] text-brass-200 hover:text-brass-100"
+                          >
+                            open <ExternalLink className="h-2.5 w-2.5" />
+                          </a>
+                        ) : (
+                          <span className="ml-auto text-[10px] text-ivory-600">demo</span>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </Panel>
+            ) : null}
+
+            {approvalRequest ? (
+              <Panel>
+                <PanelHeader
+                  title="Human gate"
+                  description="The run cannot pass this point without a recorded decision."
+                  icon={<ClipboardCheck className="h-4 w-4" />}
+                />
+                <div className="space-y-2 p-4">
+                  <Button
+                    className="w-full"
+                    size="sm"
+                    variant="primary"
+                    onClick={() => setApprovalMode("approve")}
+                  >
+                    {approvalRequest.promotable === false ? "Approve for audit" : "Approve & promote"}
+                  </Button>
+                  <Button
+                    className="w-full"
+                    size="sm"
+                    variant="danger"
+                    onClick={() => setApprovalMode("reject")}
+                  >
+                    Reject patch
+                  </Button>
+                  <Button asChild className="w-full" size="sm" variant="ghost">
+                    <Link to={`/patches/${encodeURIComponent(runId)}`}>
+                      Review diff first
+                      <ArrowUpRight className="h-3 w-3" />
+                    </Link>
+                  </Button>
+                </div>
+              </Panel>
+            ) : null}
+
+            <Panel>
+              <PanelHeader
+                title="Evidence mix"
+                description="Weight distribution across the ledger."
+                icon={<History className="h-4 w-4" />}
+              />
+              <div className="p-4">
+                {report && report.evidence.length > 0 ? (
+                  <ul className="space-y-1.5">
+                    {(() => {
+                      const weights = [3, 2, 1, 0];
+                      const counts = weights.map(
+                        (weight) => report.evidence.filter((item) => item.weight === weight).length,
+                      );
+                      const max = Math.max(1, ...counts);
+                      return weights.map((weight, index) => (
+                        <li key={weight} className="flex items-center gap-2">
+                          <span className="mono w-6 text-[10px] text-ivory-600">W{weight}</span>
+                          <span className="h-1 flex-1 overflow-hidden rounded-full bg-graphite-700">
+                            <span
+                              className="block h-full rounded-full bg-brass-400/60"
+                              style={{ width: `${Math.round(((counts[index] ?? 0) / max) * 100)}%` }}
+                            />
+                          </span>
+                          <span className="mono w-5 text-right text-[10px] text-ivory-500">
+                            {counts[index] ?? 0}
+                          </span>
+                        </li>
+                      ));
+                    })()}
+                  </ul>
+                ) : (
+                  <p className="text-[11px] text-ivory-600">No evidence ledger yet.</p>
+                )}
+              </div>
+            </Panel>
+          </aside>
+        </div>
+      )}
+
+      {approvalMode && runId ? (
+        <ApprovalDialog
+          runId={runId}
+          open={Boolean(approvalMode)}
+          mode={approvalMode}
+          changeCount={approvalRequest?.changed_existing_files.length ?? 0}
+          promotable={approvalRequest?.promotable}
+          onOpenChange={(open) => {
+            if (!open) setApprovalMode(null);
+          }}
+          onDecided={handleDecision}
+        />
+      ) : null}
+    </CommandPage>
+  );
+}

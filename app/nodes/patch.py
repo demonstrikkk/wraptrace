@@ -12,12 +12,14 @@ from typing import Any
 from langchain_core.messages import HumanMessage, SystemMessage
 from langgraph.runtime import Runtime
 
+from app.evidence.patch_lifecycle import PatchLifecycleStore
 from app.graph.context import RunContext
 from app.graph.state import WarpTraceState
 from app.models.schemas import PatchProposal
 from app.nodes.debate.parsing import OutputParseError, content_text, parse_model
 from app.nodes.debate.turns import PatchTurn
 from app.prompts import PATCH_AUTHOR_SYSTEM, patch_user
+from app.tools.patch_ops import diff_sha256, repository_snapshot
 from app.tools.policy import PatchPolicy
 
 
@@ -155,16 +157,47 @@ def patch_proposal(state: WarpTraceState, runtime: Runtime[RunContext]) -> dict[
         rationale=turn.rationale,
         base_sha=state.get("target_sha") or state.get("base_sha"),
     )
+    digest = diff_sha256(turn.diff)
+    repo_snapshot = repository_snapshot(ctx.repo_root, touched)
+    try:
+        lifecycle = PatchLifecycleStore(ctx.settings.artifact_root / "patch_lifecycle.sqlite3")
+        record = lifecycle.start_candidate(
+            ctx.run_id,
+            candidate_id=f"{ctx.run_id}:{digest[:16]}",
+            candidate_sha256=digest,
+            details={
+                "diff_ref": diff_ref,
+                "changed_existing_files": touched,
+                "rationale": turn.rationale,
+                "base_sha": state.get("target_sha") or state.get("base_sha"),
+                "repo_root": str(ctx.repo_root),
+                "repo_snapshot": repo_snapshot,
+            },
+        )
+    except Exception as exc:  # noqa: BLE001 - an untracked patch must not proceed
+        message = f"patch lifecycle could not be recorded: {exc}"
+        ctx.emit("patch_proposal", message)
+        return {
+            "candidate_patch": None,
+            "repair_decision": "NEEDS_HUMAN",
+            "patch_validation": {"status": "rejected", "reason": message, "attempts": []},
+            "errors": [{"node": "patch_proposal", "error": message}],
+            "current_node": "patch_proposal",
+        }
 
     ctx.emit(
         "patch_proposal",
         f"patch proposed for {', '.join(touched)}",
         files=touched,
         artifact=diff_ref,
+        lifecycle_state=record["state"],
     )
     return {
         "candidate_patch": proposal.model_dump(),
+        "candidate_sha256": digest,
+        "candidate_repo_snapshot": repo_snapshot,
         "patch_rationale": turn.rationale,
+        "patch_lifecycle_state": record["state"],
         "patch_validation": {
             "status": "policy-passed",
             "files": touched,

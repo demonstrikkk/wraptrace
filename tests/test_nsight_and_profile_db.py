@@ -363,4 +363,3 @@ def test_real_nvcc_compile_run_and_verify_if_available(settings_factory, tmp_pat
     )
     assert result.status == "PASS", result
     assert all(g.passed for g in result.gates), result.gates
-

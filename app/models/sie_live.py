@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import logging
 import time
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from sie_sdk import SIEClient
@@ -54,6 +54,7 @@ class LiveSIE:
             api_key=settings.sie_api_key,
             timeout_s=settings.sie_timeout_s,
         )
+        self._closed = False
 
     # -- internals --------------------------------------------------------
     def _call(self, fn, *args, **kwargs):
@@ -76,11 +77,23 @@ class LiveSIE:
 
     @staticmethod
     def _as_list(result: Any) -> list[dict[str, Any]]:
-        if isinstance(result, list):
-            return [dict(item) for item in result]
-        if isinstance(result, dict):
-            return [dict(result)]
-        raise ProviderUnavailable(f"unexpected SIE result type: {type(result)!r}")
+        if result is None:
+            return []
+        if isinstance(result, Mapping):
+            entries: Sequence[Any] = [result]
+        elif isinstance(result, list):
+            entries = result
+        else:
+            raise ProviderUnavailable(f"unexpected SIE result type: {type(result)!r}")
+
+        normalised: list[dict[str, Any]] = []
+        for entry in entries:
+            if not isinstance(entry, Mapping):
+                raise ProviderUnavailable(
+                    f"unexpected SIE result item type: {type(entry)!r}"
+                )
+            normalised.append(dict(entry))
+        return normalised
 
     # -- port -------------------------------------------------------------
     def extract(
@@ -103,6 +116,8 @@ class LiveSIE:
         return self._as_list(result)
 
     def encode(self, model: str, items: Sequence[dict[str, Any]]) -> list[list[float]]:
+        if not items:
+            return []
         result = self._call(self._client.encode, resolve_model(model), list(items))
         vectors: list[list[float]] = []
         for item in self._as_list(result):
@@ -118,9 +133,40 @@ class LiveSIE:
         query: dict[str, Any],
         items: Sequence[dict[str, Any]],
     ) -> list[dict[str, Any]]:
+        if not items:
+            return []
         result = self._call(self._client.score, resolve_model(model), query=query, items=list(items))
-        payload = dict(result) if not isinstance(result, list) else dict(result[0])
-        return [dict(entry) for entry in payload.get("scores", [])]
+        if result is None:
+            return []
+        if isinstance(result, Mapping):
+            payload = dict(result)
+        elif isinstance(result, list):
+            if not result:
+                return []
+            first = result[0]
+            if not isinstance(first, Mapping):
+                raise ProviderUnavailable(
+                    f"unexpected SIE score result item type: {type(first)!r}"
+                )
+            payload = dict(first)
+        else:
+            raise ProviderUnavailable(f"unexpected SIE score result type: {type(result)!r}")
+
+        scores = payload.get("scores")
+        if scores is None:
+            return []
+        if not isinstance(scores, list):
+            raise ProviderUnavailable(
+                f"unexpected SIE scores container type: {type(scores)!r}"
+            )
+        normalised: list[dict[str, Any]] = []
+        for entry in scores:
+            if not isinstance(entry, Mapping):
+                raise ProviderUnavailable(
+                    f"unexpected SIE score entry type: {type(entry)!r}"
+                )
+            normalised.append(dict(entry))
+        return normalised
 
     def redact(self, text: str) -> dict[str, Any]:
         """Deterministic local redaction.
@@ -144,6 +190,9 @@ class LiveSIE:
             return {"ok": False, "mode": "live", "detail": str(exc)}
 
     def close(self) -> None:
+        if getattr(self, "_closed", False):
+            return
+        self._closed = True
         try:
             self._client.close()
         except Exception:  # noqa: BLE001

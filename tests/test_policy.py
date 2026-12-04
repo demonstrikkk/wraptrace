@@ -143,6 +143,31 @@ def test_patch_without_a_prefix_is_accepted(repo: Path) -> None:
     assert PatchPolicy(PathPolicy(repo)).validate(diff) == ["configs/train.yaml"]
 
 
+def test_patch_content_that_looks_like_file_headers_is_not_treated_as_headers(
+    repo: Path,
+) -> None:
+    diff = (
+        "--- a/configs/train.yaml\n"
+        "+++ b/configs/train.yaml\n"
+        "@@ -1,2 +1,2 @@\n"
+        " batch_size: 64\n"
+        "--- not/a/file.yaml\n"
+        "+++ not/a/file.yaml\n"
+    )
+    assert PatchPolicy(PathPolicy(repo)).validate(diff) == ["configs/train.yaml"]
+
+
+def test_patch_with_multiple_file_headers_is_accepted(repo: Path) -> None:
+    diff = _diff() + (
+        "--- a/train.py\n"
+        "+++ b/train.py\n"
+        "@@ -1 +1 @@\n"
+        "-print('train')\n"
+        "+print('training')\n"
+    )
+    assert PatchPolicy(PathPolicy(repo)).validate(diff) == ["configs/train.yaml", "train.py"]
+
+
 def test_empty_patch_is_rejected(repo: Path) -> None:
     with pytest.raises(PolicyViolation, match="empty patch"):
         PatchPolicy(PathPolicy(repo)).validate("   \n")
