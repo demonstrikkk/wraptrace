@@ -35,6 +35,49 @@ _RUN_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
 _ORCHESTRATOR_ID = re.compile(r"^[a-z][a-z0-9_-]{0,63}$")
 
 
+def _strip_quotes(raw: Any) -> str:
+    text = str(raw or "").strip()
+    if len(text) >= 2 and text[0] == text[-1] and text[0] in {'"', "'"}:
+        return text[1:-1].strip()
+    return text
+
+
+def _rebase_if_inside(raw_path: str, repo_root: Path) -> str:
+    cleaned = _strip_quotes(raw_path)
+    if not cleaned:
+        return cleaned
+    candidate = Path(cleaned).expanduser()
+    if candidate.is_absolute():
+        try:
+            resolved = candidate.resolve()
+            if resolved.is_relative_to(repo_root):
+                return str(resolved.relative_to(repo_root)).replace("\\", "/")
+        except OSError:
+            pass
+    return cleaned
+
+
+def _rebase_command(command: str | None, repo_root: Path) -> str | None:
+    if not command or not command.strip():
+        return command
+    tokens = command.strip().split()
+    rebased: list[str] = []
+    for index, token in enumerate(tokens):
+        cleaned = _strip_quotes(token)
+        if index <= 1:
+            candidate = Path(cleaned).expanduser()
+            if candidate.is_absolute():
+                try:
+                    resolved = candidate.resolve()
+                    if resolved.is_relative_to(repo_root):
+                        rebased.append(str(resolved.relative_to(repo_root)).replace("\\", "/"))
+                        continue
+                except OSError:
+                    pass
+        rebased.append(cleaned if cleaned != token and " " not in cleaned else token)
+    return " ".join(rebased)
+
+
 @dataclass
 class RunRequest:
     run_id: str
@@ -59,10 +102,45 @@ class RunRequest:
         if not text:
             raise ConfigError("incident text is required")
 
-        repo_value = payload.get("repo_root") or settings.repository_root
+        scripts = payload.get("existing_script_paths") or []
+        if not isinstance(scripts, list) or not all(isinstance(item, str) for item in scripts):
+            raise ConfigError("existing_script_paths must be a list of repository-relative paths")
+
+        training_command = _strip_quotes(payload.get("training_command")) or None
+        raw_repo = _strip_quotes(payload.get("repo_root"))
+        explicit_repo = bool(raw_repo)
+        repo_value: str | Path = raw_repo or settings.repository_root
         repo_root = Path(repo_value).expanduser()
         if not repo_root.is_absolute():
             repo_root = settings.fixture_root.parent / repo_root
+
+        normalized_scripts = [_strip_quotes(item) for item in scripts if _strip_quotes(item)]
+        if not settings.allowed_repo_roots:
+            if explicit_repo and repo_root.is_file():
+                target_file = repo_root.resolve()
+                repo_root = target_file.parent
+                if target_file.name not in normalized_scripts:
+                    normalized_scripts.insert(0, target_file.name)
+                if not training_command and target_file.suffix.lower() == ".cu":
+                    training_command = target_file.name
+            elif not explicit_repo and len(normalized_scripts) >= 1:
+                first_candidate = Path(normalized_scripts[0]).expanduser()
+                if first_candidate.is_absolute() and first_candidate.is_file():
+                    target_file = first_candidate.resolve()
+                    repo_root = target_file.parent
+                    rebased_scripts: list[str] = [target_file.name]
+                    for extra in normalized_scripts[1:]:
+                        rebased_scripts.append(_rebase_if_inside(extra, repo_root))
+                    normalized_scripts = rebased_scripts
+                    if not training_command and target_file.suffix.lower() == ".cu":
+                        training_command = target_file.name
+            elif not explicit_repo and training_command:
+                for token in training_command.split():
+                    cand = Path(_strip_quotes(token)).expanduser()
+                    if cand.is_absolute() and cand.is_file() and cand.suffix.lower() in {".cu", ".py"}:
+                        repo_root = cand.resolve().parent
+                        break
+
         repo_root = repo_root.resolve()
         if not repo_root.is_dir():
             raise ConfigError(f"repository root does not exist: {repo_root}")
@@ -71,9 +149,17 @@ class RunRequest:
         ):
             raise ConfigError(f"repository root is outside the configured allowlist: {repo_root}")
 
-        scripts = payload.get("existing_script_paths") or []
-        if not isinstance(scripts, list) or not all(isinstance(item, str) for item in scripts):
-            raise ConfigError("existing_script_paths must be a list of repository-relative paths")
+        if not settings.allowed_repo_roots:
+            normalized_scripts = [_rebase_if_inside(item, repo_root) for item in normalized_scripts]
+            training_command = _rebase_command(training_command, repo_root)
+
+        if not training_command and len(normalized_scripts) == 1 and normalized_scripts[0].lower().endswith(".cu"):
+            training_command = normalized_scripts[0]
+
+        log_path_raw = _strip_quotes(payload.get("log_path")) or None
+        log_dir_raw = _strip_quotes(payload.get("log_dir")) or None
+        if log_path_raw and not settings.allowed_repo_roots:
+            log_path_raw = _rebase_if_inside(log_path_raw, repo_root)
 
         orchestrator = str(payload.get("orchestrator") or "investigation").strip()
         if not _ORCHESTRATOR_ID.match(orchestrator):
@@ -91,12 +177,12 @@ class RunRequest:
             run_id=run_id,
             incident_text=text,
             repo_root=repo_root,
-            existing_script_paths=list(scripts),
+            existing_script_paths=normalized_scripts,
             base_sha=payload.get("base_sha"),
             target_sha=payload.get("target_sha"),
-            training_command=payload.get("training_command"),
-            log_path=payload.get("log_path"),
-            log_dir=payload.get("log_dir"),
+            training_command=training_command,
+            log_path=log_path_raw,
+            log_dir=log_dir_raw,
             orchestrator=orchestrator,
             tools_mode=tools_mode,
         )

@@ -13,7 +13,12 @@ from langgraph.runtime import Runtime
 from app.graph.context import RunContext
 from app.graph.state import WarpTraceState
 from app.models.schemas import IncidentType, RoutingTarget, SpecialistResult
-from app.nodes.common import add_evidence, evidence_snapshot, first_sie_response
+from app.nodes.common import (
+    add_evidence,
+    evidence_snapshot,
+    first_sie_response,
+    sie_extract_resilient,
+)
 from app.sie_requests import classification_request
 from app.tools.cuda_runner import detect_cuda_target
 
@@ -93,16 +98,13 @@ def _top_classification(response: dict[str, Any]) -> tuple[str, float]:
 def classify_incident(state: WarpTraceState, runtime: Runtime[RunContext]) -> dict[str, Any]:
     ctx = runtime.context
     text = state.get("incident_text_sanitized") or state.get("incident_text") or ""
-    request = classification_request(ctx.settings, ctx.run_id, text)
-
-    responses = ctx.sie.extract(
-        request["model"],
-        request["items"],
-        labels=request["labels"],
-        instruction=request["instruction"],
-    )
-    response, sie_error = first_sie_response(responses, boundary="classification")
-    response = response or {}
+    request, responses, call_error = sie_extract_resilient(ctx, classification_request, text)
+    if call_error is not None:
+        response: dict[str, Any] = {}
+        sie_error: str | None = f"SIE classification unavailable: {call_error}"
+    else:
+        raw_response, sie_error = first_sie_response(responses, boundary="classification")
+        response = raw_response or {}
 
     classifications = response.get("classifications")
     if classifications is None:

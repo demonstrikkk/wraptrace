@@ -1,21 +1,24 @@
-import { ArrowUp, Command, Plus } from "lucide-react";
+import { ArrowUp, Command, Loader2, Plus } from "lucide-react";
 import { useRef, useState } from "react";
 
 export function ChatComposer({
   onSubmit,
   onOpenForm,
   disabled = false,
+  sending = false,
 }: {
   onSubmit: (prompt: string) => void;
   onOpenForm: (prompt?: string) => void;
   disabled?: boolean;
+  sending?: boolean;
 }) {
   const [prompt, setPrompt] = useState("");
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const trimmed = prompt.trim();
+  const busy = disabled || sending;
 
   function submit() {
-    if (disabled || !trimmed) return;
+    if (busy || !trimmed) return;
     onSubmit(trimmed);
     setPrompt("");
   }
@@ -32,10 +35,10 @@ export function ChatComposer({
         <button
           type="button"
           onClick={() => onOpenForm(trimmed)}
-          disabled={disabled}
+          disabled={busy}
           className="flex h-9 w-9 shrink-0 items-center justify-center rounded-sm border border-graphite-600 text-ivory-400 transition-colors hover:border-brass-500/40 hover:text-brass-100 disabled:opacity-45"
-          aria-label="Open investigation form"
-          title="Open the full investigation form"
+          aria-label="Open new investigation form"
+          title="Start a separate investigation form"
         >
           <Plus className="h-4 w-4" />
         </button>
@@ -44,34 +47,41 @@ export function ChatComposer({
           value={prompt}
           onChange={(event) => setPrompt(event.target.value)}
           onKeyDown={(event) => {
-            if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
+            if (event.key === "Enter" && !event.shiftKey) {
+              event.preventDefault();
+              submit();
+            } else if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
               event.preventDefault();
               submit();
             }
           }}
           rows={1}
-          disabled={disabled}
-          placeholder="Describe another incident to investigate..."
+          disabled={busy}
+          placeholder={
+            sending
+              ? "Waiting for agent response / live optimization..."
+              : "Ask about this run, or ask the agent to diagnose, optimize & benchmark on an isolated copy..."
+          }
           className="max-h-32 min-h-9 flex-1 resize-none bg-transparent px-1 py-2 text-sm leading-relaxed text-ivory-100 placeholder:text-ivory-600 focus:outline-none disabled:opacity-50"
-          aria-label="Describe another incident to investigate"
+          aria-label="Message the WarpTrace engineering assistant"
         />
         <button
           type="submit"
-          disabled={disabled || !trimmed}
+          disabled={busy || !trimmed}
           className="flex h-9 w-9 shrink-0 items-center justify-center rounded-sm border border-brass-400/60 bg-brass-300 text-graphite-950 transition-colors hover:bg-brass-200 disabled:cursor-not-allowed disabled:opacity-40"
-          aria-label="Open investigation form with this incident"
-          title="Open the investigation form"
+          aria-label="Send message to WarpTrace agent"
+          title="Send to WarpTrace agent"
         >
-          <ArrowUp className="h-4 w-4" />
+          {sending ? <Loader2 className="h-4 w-4 animate-spin" /> : <ArrowUp className="h-4 w-4" />}
         </button>
       </form>
       <div className="mx-auto mt-1.5 flex w-full max-w-[860px] flex-wrap items-center gap-x-3 gap-y-1 px-1 text-[9px] uppercase tracking-[0.1em] text-ivory-600">
         <span className="inline-flex items-center gap-1">
           <Command className="h-2.5 w-2.5" />
-          Ctrl + Enter
+          Enter
         </span>
-        <span>Opens the existing investigation form</span>
-        <span className="ml-auto hidden sm:inline">No run starts until confirmation</span>
+        <span>Chats with WarpTrace agent on this run</span>
+        <span className="ml-auto hidden sm:inline">Isolated copy first · + starts a new form run</span>
       </div>
     </div>
   );

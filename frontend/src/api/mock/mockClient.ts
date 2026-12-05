@@ -1,8 +1,11 @@
 import type {
   ApprovalDecision,
+  ChatMessage,
+  ChatReplyResponse,
   CreateRunPayload,
   HealthResponse,
   PatchLifecycleState,
+  PickPathResponse,
   RunSnapshot,
   RunSummary,
   TimelineEvent,
@@ -40,6 +43,7 @@ const events = new Map<string, TimelineEvent[]>(
 );
 const listeners = new Map<string, Set<RunEventHandlers>>();
 const simulationStarted = new Set<string>();
+const chatThreads = new Map<string, ChatMessage[]>();
 
 function emitSnapshot(runId: string): void {
   const snapshot = snapshots.get(runId);
@@ -326,6 +330,47 @@ export const mockClient: WarpTraceClient = {
   async getArchivedEvents(runId: string): Promise<TimelineEvent[]> {
     await delay(50);
     return clone(events.get(runId) ?? []);
+  },
+  async getChat(runId: string): Promise<ChatMessage[]> {
+    await delay(40);
+    if (!snapshots.has(runId)) throw new ApiError(404, `run ${runId} not found`);
+    return clone(chatThreads.get(runId) ?? []);
+  },
+  async sendChat(runId: string, message: string): Promise<ChatReplyResponse> {
+    await delay(140);
+    const snapshot = snapshots.get(runId);
+    if (!snapshot) throw new ApiError(404, `run ${runId} not found`);
+    const existing = chatThreads.get(runId) ?? [];
+    const now = new Date().toISOString();
+    const diag = snapshot.final_report?.diagnosis;
+    const ver = snapshot.final_report?.verification;
+    const replyLines = [
+      `[demo summary for ${runId}] status: ${snapshot.status}.`,
+      diag?.agreed_diagnosis ? `Diagnosis: ${diag.agreed_diagnosis}` : "Diagnosis pending.",
+      ver?.status ? `Verification: ${ver.status} (${ver.reason ?? ""}).` : "",
+      `Question received: ${JSON.stringify(message)}. Connect the live backend with FRONTIER_API_KEY in .env for interactive tool execution.`,
+    ].filter(Boolean);
+    const reply = replyLines.join("\n");
+    const updated: ChatMessage[] = [
+      ...existing,
+      { role: "user", content: message, ts: now },
+      { role: "assistant", content: reply, mode: "fixture", ts: now },
+    ];
+    chatThreads.set(runId, updated);
+    return {
+      run_id: runId,
+      reply,
+      mode: "fixture",
+      messages: clone(updated),
+      spawned_run_id: null,
+    };
+  },
+  async pickLocalPath(): Promise<PickPathResponse> {
+    return {
+      path: null,
+      cancelled: true,
+      reason: "Filesystem browse requires a connected local backend.",
+    };
   },
   subscribeRunEvents(runId: string, handlers: RunEventHandlers): () => void {
     const bucket = listeners.get(runId) ?? new Set<RunEventHandlers>();

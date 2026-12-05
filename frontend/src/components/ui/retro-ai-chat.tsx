@@ -15,9 +15,9 @@ import { useRef, useState } from "react";
 import { cn } from "../../lib/utils";
 
 const DEFAULT_SUGGESTIONS = [
+  "Analyze vector_add_3D.cu using nsys/ncu and optimize 3D indexing bottlenecks vs 1D on an isolated copy",
   "Training throughput dropped after the latest config commit",
   "GPU utilization collapsed during checkpointing",
-  "Validation loss diverged after the dataloader change",
 ];
 
 function Knob({

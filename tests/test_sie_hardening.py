@@ -156,3 +156,66 @@ def test_malformed_classifications_are_recorded_without_crashing(
     assert evidence is not None
     assert evidence["trusted"] is False
     assert evidence["detail"]["sie_error"] == "SIE returned malformed classifications"
+
+
+def test_sie_condenses_oversized_code_dumps_and_retries_transient_5xx(tmp_path: Path) -> None:
+    from app.nodes.common import sie_safe_text
+
+    short = "Throughput regressed 40% after changing batch size"
+    assert sie_safe_text(short) == short
+
+    pasted = (
+        "GPT-2 transformer block CUDA kernel throws compile errors and is unoptimized.\n"
+        "#include <cuda_runtime.h>\n" + ("__global__ void k() {}\n" * 120)
+    )
+    compact = sie_safe_text(pasted, limit=1000)
+    assert len(compact) <= 1000
+    assert "#include" not in compact
+    assert "GPT-2 transformer block CUDA kernel" in compact
+
+    calls: list[str] = []
+
+    class _RetryingSIE:
+        mode = LayerMode.LIVE
+
+        def extract(self, model: str, items: list[dict[str, Any]], **kwargs: Any) -> Any:
+            text_arg = items[0]["text"]
+            calls.append(text_arg)
+            if len(calls) == 1:
+                raise ProviderUnavailable(
+                    "SIE unavailable after retries: The model ran, but the response could not be returned because of an internal error."
+                )
+            return [{"entities": [{"label": "component", "text": "CUDA kernel"}]}]
+
+    ctx = _context(tmp_path, [])
+    ctx.sie = _RetryingSIE()
+    long_prose = "CUDA transformer kernel optimization requested. " * 30
+    res = extract_incident({"incident_text": long_prose}, SimpleNamespace(context=ctx))
+    assert len(calls) == 2
+    assert len(calls[0]) <= 1000
+    assert len(calls[1]) <= 400
+    assert res["extracted_fields"]["components"] == ["CUDA kernel"]
+    ev = ctx.ledger.by_key("sie.extraction")
+    assert ev is not None
+    assert ev["trusted"] is True
+
+
+def test_transient_sie_failure_degrades_safely_for_cuda_and_human_review(tmp_path: Path) -> None:
+    class _FailingSIE:
+        mode = LayerMode.LIVE
+
+        def extract(self, *args: Any, **kwargs: Any) -> Any:
+            raise ProviderUnavailable("SIE unavailable after retries: internal error")
+
+    ctx = _context(tmp_path, [])
+    ctx.sie = _FailingSIE()
+    res_extract = extract_incident({"incident_text": "short text"}, SimpleNamespace(context=ctx))
+    assert res_extract["extracted_fields"]["error"].startswith("SIE extraction unavailable:")
+    ev = ctx.ledger.by_key("sie.extraction")
+    assert ev is not None and ev["trusted"] is False
+
+    res_cls = classify_incident({"incident_text": "short text"}, SimpleNamespace(context=ctx))
+    assert res_cls["specialist_decision"]["incident_type"] == "UNKNOWN"
+    assert res_cls["specialist_decision"]["needs_human"] is True
+    ev_cls = ctx.ledger.by_key("sie.classification")
+    assert ev_cls is not None and ev_cls["trusted"] is False

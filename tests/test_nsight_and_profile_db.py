@@ -363,3 +363,101 @@ def test_real_nvcc_compile_run_and_verify_if_available(settings_factory, tmp_pat
     )
     assert result.status == "PASS", result
     assert all(g.passed for g in result.gates), result.gates
+
+
+def test_profile_database_migrates_legacy_schema(tmp_path: Path) -> None:
+    import json
+    import sqlite3
+
+    db_path = tmp_path / "legacy_profiles.sqlite3"
+    conn = sqlite3.connect(db_path)
+    conn.executescript(
+        """
+        CREATE TABLE run_profiles (
+            profile_id TEXT PRIMARY KEY,
+            run_id TEXT NOT NULL,
+            phase TEXT NOT NULL,
+            repo_root TEXT NOT NULL,
+            target_sha TEXT,
+            command TEXT,
+            source_mode TEXT NOT NULL,
+            metrics_json TEXT NOT NULL,
+            nsys_status TEXT NOT NULL,
+            nsys_summary_json TEXT NOT NULL,
+            nsys_artifact_path TEXT,
+            ncu_status TEXT NOT NULL,
+            ncu_summary_json TEXT NOT NULL,
+            ncu_artifact_path TEXT,
+            created_at TEXT NOT NULL
+        );
+        CREATE INDEX idx_run_profiles_run ON run_profiles (run_id, phase);
+        CREATE INDEX idx_run_profiles_repo ON run_profiles (repo_root);
+        CREATE TABLE run_comparisons (
+            run_id TEXT PRIMARY KEY,
+            baseline_profile_id TEXT,
+            patched_profile_id TEXT,
+            verdict TEXT NOT NULL,
+            comparison_json TEXT NOT NULL,
+            approved INTEGER NOT NULL DEFAULT 0,
+            promoted_to_repo INTEGER NOT NULL DEFAULT 0,
+            promoted_files_json TEXT NOT NULL DEFAULT '[]',
+            approver TEXT,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+        """
+    )
+    conn.execute(
+        """
+        INSERT INTO run_profiles VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            "PROF-OLD-1",
+            "WT-OLD",
+            "current",
+            "/repo",
+            None,
+            "vector_add_3D.cu",
+            "live",
+            json.dumps({"samples_per_second": 1500.0}),
+            "timeout",
+            "{}",
+            None,
+            "failed",
+            "{}",
+            None,
+            "2026-12-01T00:00:00+00:00",
+        ),
+    )
+    conn.execute(
+        """
+        INSERT INTO run_comparisons VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            "WT-OLD",
+            "PROF-OLD-1",
+            None,
+            "PASS",
+            json.dumps({"speedup_x": 1.25}),
+            1,
+            1,
+            json.dumps(["vector_add_3D.cu"]),
+            "operator",
+            "2026-12-01T00:00:00+00:00",
+            "2026-12-01T00:01:00+00:00",
+        ),
+    )
+    conn.commit()
+    conn.close()
+
+    db = ProfileDatabase(db_path)
+    migrated = db.profiles_for_run("WT-OLD")
+    assert len(migrated) == 1
+    assert migrated[0]["metrics"]["samples_per_second"] == 1500.0
+    comp = db.get_comparison("WT-OLD")
+    assert comp is not None
+    assert comp["comparison"]["speedup_x"] == 1.25
+    assert comp["promoted_to_repo"] is True
+    pid = db.record_profile(run_id="WT-NEW", phase="current", repo_root="/repo", metrics={"samples_per_second": 2000.0})
+    assert pid.startswith("PROF-")
+    assert len(db.latest_profiles(limit=5)) == 2

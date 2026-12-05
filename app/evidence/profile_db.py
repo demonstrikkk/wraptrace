@@ -55,33 +55,138 @@ class ProfileDatabase:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.Lock()
         with self._connect() as connection:
-            connection.executescript(
-                """
-                CREATE TABLE IF NOT EXISTS run_profiles (
-                    run_id TEXT NOT NULL,
-                    phase TEXT NOT NULL,
-                    source TEXT NOT NULL,
-                    created_at TEXT NOT NULL,
-                    payload TEXT NOT NULL,
-                    PRIMARY KEY (run_id, phase, source)
-                );
-                CREATE TABLE IF NOT EXISTS run_comparisons (
-                    run_id TEXT PRIMARY KEY,
-                    created_at TEXT NOT NULL,
-                    payload TEXT NOT NULL,
-                    baseline_profile_id TEXT,
-                    patched_profile_id TEXT,
-                    verdict TEXT,
-                    approved INTEGER NOT NULL DEFAULT 0,
-                    promoted_to_repo INTEGER NOT NULL DEFAULT 0,
-                    promoted_files_json TEXT NOT NULL DEFAULT '[]',
-                    approver TEXT,
-                    updated_at TEXT NOT NULL
-                );
-                CREATE INDEX IF NOT EXISTS idx_run_profiles_run
-                    ON run_profiles (run_id, phase, created_at);
-                """
-            )
+            self._ensure_schema(connection)
+
+    @staticmethod
+    def _table_columns(connection: sqlite3.Connection, table: str) -> set[str]:
+        return {
+            str(row["name"])
+            for row in connection.execute(f"PRAGMA table_info({table})").fetchall()
+        }
+
+    @staticmethod
+    def _create_tables(connection: sqlite3.Connection) -> None:
+        connection.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS run_profiles (
+                run_id TEXT NOT NULL,
+                phase TEXT NOT NULL,
+                source TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                payload TEXT NOT NULL,
+                PRIMARY KEY (run_id, phase, source)
+            );
+            CREATE TABLE IF NOT EXISTS run_comparisons (
+                run_id TEXT PRIMARY KEY,
+                created_at TEXT NOT NULL,
+                payload TEXT NOT NULL,
+                baseline_profile_id TEXT,
+                patched_profile_id TEXT,
+                verdict TEXT,
+                approved INTEGER NOT NULL DEFAULT 0,
+                promoted_to_repo INTEGER NOT NULL DEFAULT 0,
+                promoted_files_json TEXT NOT NULL DEFAULT '[]',
+                approver TEXT,
+                updated_at TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_run_profiles_run
+                ON run_profiles (run_id, phase, created_at);
+            """
+        )
+
+    def _ensure_schema(self, connection: sqlite3.Connection) -> None:
+        prof_cols = self._table_columns(connection, "run_profiles")
+        if prof_cols and "payload" not in prof_cols:
+            legacy_rows = connection.execute("SELECT * FROM run_profiles").fetchall()
+            connection.execute("DROP INDEX IF EXISTS idx_run_profiles_run")
+            connection.execute("DROP INDEX IF EXISTS idx_run_profiles_repo")
+            connection.execute("ALTER TABLE run_profiles RENAME TO run_profiles_legacy")
+            self._create_tables(connection)
+            for row in legacy_rows:
+                keys = set(row.keys())
+                metrics_raw = str(row["metrics_json"]) if "metrics_json" in keys else "{}"
+                nsys_sum_raw = str(row["nsys_summary_json"]) if "nsys_summary_json" in keys else "{}"
+                ncu_sum_raw = str(row["ncu_summary_json"]) if "ncu_summary_json" in keys else "{}"
+                try:
+                    metrics = json.loads(metrics_raw or "{}")
+                except json.JSONDecodeError:
+                    metrics = {}
+                try:
+                    nsys_summary = json.loads(nsys_sum_raw or "{}")
+                except json.JSONDecodeError:
+                    nsys_summary = {}
+                try:
+                    ncu_summary = json.loads(ncu_sum_raw or "{}")
+                except json.JSONDecodeError:
+                    ncu_summary = {}
+                profile_id = str(row["profile_id"]) if "profile_id" in keys else f"PROF-{uuid.uuid4().hex[:12]}"
+                payload = {
+                    "profile_id": profile_id,
+                    "repo_root": str(row["repo_root"]) if "repo_root" in keys else "",
+                    "target_sha": row["target_sha"] if "target_sha" in keys else None,
+                    "command": row["command"] if "command" in keys else None,
+                    "source_mode": str(row["source_mode"]) if "source_mode" in keys else "live",
+                    "metrics": metrics if isinstance(metrics, dict) else {},
+                    "nsys": {
+                        "status": str(row["nsys_status"]) if "nsys_status" in keys else "unavailable",
+                        "summary": nsys_summary if isinstance(nsys_summary, dict) else {},
+                        "artifact_path": row["nsys_artifact_path"] if "nsys_artifact_path" in keys else None,
+                    },
+                    "ncu": {
+                        "status": str(row["ncu_status"]) if "ncu_status" in keys else "unavailable",
+                        "summary": ncu_summary if isinstance(ncu_summary, dict) else {},
+                        "artifact_path": row["ncu_artifact_path"] if "ncu_artifact_path" in keys else None,
+                    },
+                }
+                connection.execute(
+                    """
+                    INSERT OR REPLACE INTO run_profiles (run_id, phase, source, created_at, payload)
+                    VALUES (?, ?, ?, ?, ?)
+                    """,
+                    (
+                        str(row["run_id"]),
+                        str(row["phase"]),
+                        profile_id,
+                        str(row["created_at"]) if "created_at" in keys else _utcnow(),
+                        json.dumps(payload, sort_keys=True, default=str),
+                    ),
+                )
+            connection.execute("DROP TABLE run_profiles_legacy")
+
+        comp_cols = self._table_columns(connection, "run_comparisons")
+        if comp_cols and "payload" not in comp_cols:
+            legacy_comps = connection.execute("SELECT * FROM run_comparisons").fetchall()
+            connection.execute("ALTER TABLE run_comparisons RENAME TO run_comparisons_legacy")
+            self._create_tables(connection)
+            for row in legacy_comps:
+                keys = set(row.keys())
+                comp_raw = str(row["comparison_json"] or "{}") if "comparison_json" in keys else "{}"
+                now = _utcnow()
+                connection.execute(
+                    """
+                    INSERT OR REPLACE INTO run_comparisons (
+                        run_id, created_at, payload, baseline_profile_id, patched_profile_id,
+                        verdict, approved, promoted_to_repo, promoted_files_json, approver, updated_at
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        str(row["run_id"]),
+                        str(row["created_at"]) if "created_at" in keys else now,
+                        comp_raw,
+                        row["baseline_profile_id"] if "baseline_profile_id" in keys else None,
+                        row["patched_profile_id"] if "patched_profile_id" in keys else None,
+                        row["verdict"] if "verdict" in keys else None,
+                        int(row["approved"]) if "approved" in keys else 0,
+                        int(row["promoted_to_repo"]) if "promoted_to_repo" in keys else 0,
+                        str(row["promoted_files_json"] or "[]") if "promoted_files_json" in keys else "[]",
+                        row["approver"] if "approver" in keys else None,
+                        str(row["updated_at"]) if "updated_at" in keys else now,
+                    ),
+                )
+            connection.execute("DROP TABLE run_comparisons_legacy")
+
+        self._create_tables(connection)
 
     def _connect(self) -> sqlite3.Connection:
         connection = sqlite3.connect(self.path, timeout=5, check_same_thread=False)

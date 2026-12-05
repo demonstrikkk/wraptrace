@@ -1,4 +1,4 @@
-import { ClipboardPaste, Play, Sparkles } from "lucide-react";
+import { ClipboardPaste, FileCode2, FolderOpen, Play, Sparkles } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { CreateRunPayload, LayerMode, RunSnapshot } from "../../types/api";
 import { useDataMode } from "../../data/DataModeProvider";
@@ -49,13 +49,25 @@ export function ComposeInvestigationDialog({
   const [form, setForm] = useState<FormState>(EMPTY_FORM);
   const [submitting, setSubmitting] = useState(false);
   const [loadingDemo, setLoadingDemo] = useState(false);
+  const [picking, setPicking] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) return;
     setError(null);
     if (seedText?.trim()) {
-      setForm((current) => ({ ...current, text: seedText }));
+      const mentionsCuda = /vector_add_3d\.cu/i.test(seedText);
+      setForm((current) => ({
+        ...current,
+        text: seedText,
+        repo_root:
+          current.repo_root || (mentionsCuda ? "fixtures/cuda/vector_add_3d" : ""),
+        existing_script_paths:
+          current.existing_script_paths || (mentionsCuda ? "vector_add_3D.cu" : ""),
+        training_command:
+          current.training_command || (mentionsCuda ? "vector_add_3D.cu" : ""),
+        tools_mode: current.tools_mode || (mentionsCuda ? "live" : ""),
+      }));
     }
   }, [open, seedText]);
 
@@ -78,12 +90,58 @@ export function ComposeInvestigationDialog({
         training_command: incident.training_command ?? "",
         log_path: incident.log_path ?? "",
         log_dir: incident.log_dir ?? "",
-        tools_mode: "",
+        tools_mode: "fixture",
       });
     } catch (cause) {
       setError(describeApiError(cause));
     } finally {
       setLoadingDemo(false);
+    }
+  }
+
+  function loadCuda() {
+    setError(null);
+    setForm({
+      ...EMPTY_FORM,
+      text: "Analyze vector_add_3D.cu using nsys/ncu, identify 3D indexing or memory bottlenecks vs 1D, propose an optimization patch on an isolated copy, benchmark the improvement, and ask before editing the real file.",
+      repo_root: "fixtures/cuda/vector_add_3d",
+      existing_script_paths: "vector_add_3D.cu",
+      training_command: "vector_add_3D.cu",
+      tools_mode: "live",
+    });
+  }
+
+  async function pickPath(
+    field: "repo_root" | "existing_script_paths" | "log_path" | "log_dir",
+    kind: "file" | "folder",
+  ) {
+    setPicking(field);
+    setError(null);
+    try {
+      const initial = form.repo_root.trim() || undefined;
+      const result = await client.pickLocalPath(kind, initial);
+      if (result.cancelled || !result.path) {
+        if (result.reason) setError(result.reason);
+        return;
+      }
+      const chosen = result.path.replace(/\\/g, "/");
+      setForm((current) => {
+        if (field === "existing_script_paths") {
+          const existing = current.existing_script_paths.trim();
+          const nextScripts = existing ? `${existing}, ${chosen}` : chosen;
+          const isCuda = chosen.toLowerCase().endsWith(".cu");
+          return {
+            ...current,
+            existing_script_paths: nextScripts,
+            tools_mode: current.tools_mode || (isCuda ? "live" : ""),
+          };
+        }
+        return { ...current, [field]: chosen };
+      });
+    } catch (cause) {
+      setError(describeApiError(cause));
+    } finally {
+      setPicking(null);
     }
   }
 
@@ -99,6 +157,9 @@ export function ComposeInvestigationDialog({
         .split(/[\n,]/)
         .map((item) => item.trim())
         .filter(Boolean);
+      const targetsCuda =
+        scripts.some((s) => s.toLowerCase().endsWith(".cu")) ||
+        /\.cu\b/i.test(form.training_command);
       const payload: CreateRunPayload = {
         incident_id: form.incident_id.trim() || undefined,
         text: form.text.trim(),
@@ -109,7 +170,7 @@ export function ComposeInvestigationDialog({
         training_command: form.training_command.trim() || undefined,
         log_path: form.log_path.trim() || undefined,
         log_dir: form.log_dir.trim() || undefined,
-        tools_mode: form.tools_mode || undefined,
+        tools_mode: form.tools_mode || (targetsCuda ? "live" : undefined),
       };
       const snapshot = await client.createRun(payload);
       onCreated(snapshot, payload);
@@ -140,16 +201,27 @@ export function ComposeInvestigationDialog({
 
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="label-caps">Incident</span>
-            <Button
-              type="button"
-              variant="outline"
-              size="xs"
-              loading={loadingDemo}
-              onClick={() => void loadDemo()}
-            >
-              <Sparkles className="h-3 w-3" />
-              Load demo incident
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="xs"
+                loading={loadingDemo}
+                onClick={() => void loadDemo()}
+              >
+                <Sparkles className="h-3 w-3" />
+                Load demo incident
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="xs"
+                onClick={loadCuda}
+              >
+                <Sparkles className="h-3 w-3" />
+                Load vector_add_3D (CUDA)
+              </Button>
+            </div>
           </div>
 
           <Field
@@ -177,14 +249,32 @@ export function ComposeInvestigationDialog({
                 className="mono"
               />
             </Field>
-            <Field label="Repository root" htmlFor="repo-root" hint="optional">
-              <Input
-                id="repo-root"
-                value={form.repo_root}
-                onChange={(event) => update("repo_root", event.target.value)}
-                placeholder="/path/to/repository"
-                className="mono"
-              />
+            <Field
+              label="Repository root"
+              htmlFor="repo-root"
+              hint="optional"
+            >
+              <div className="flex gap-1.5">
+                <Input
+                  id="repo-root"
+                  value={form.repo_root}
+                  onChange={(event) => update("repo_root", event.target.value)}
+                  placeholder="/path/to/repo or C:/path/main.cu"
+                  className="mono"
+                />
+                {!isDemo ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    loading={picking === "repo_root"}
+                    onClick={() => void pickPath("repo_root", "folder")}
+                    title="Browse for a local repository folder"
+                  >
+                    <FolderOpen className="h-3.5 w-3.5" />
+                  </Button>
+                ) : null}
+              </div>
             </Field>
           </div>
 
@@ -192,15 +282,30 @@ export function ComposeInvestigationDialog({
             label="Existing scripts"
             htmlFor="scripts"
             hint="comma separated"
-            description="Optional existing scripts the code specialist may inspect."
+            description="Relative path(s) inside repo (or a full local .cu / .py file path when Repository root is blank)."
           >
-            <Input
-              id="scripts"
-              value={form.existing_script_paths}
-              onChange={(event) => update("existing_script_paths", event.target.value)}
-              placeholder="train.py, configs/train.yaml"
-              className="mono"
-            />
+            <div className="flex gap-1.5">
+              <Input
+                id="scripts"
+                value={form.existing_script_paths}
+                onChange={(event) => update("existing_script_paths", event.target.value)}
+                placeholder="train.py, configs/train.yaml or C:/Users/.../main.cu"
+                className="mono"
+              />
+              {!isDemo ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  loading={picking === "existing_script_paths"}
+                  onClick={() => void pickPath("existing_script_paths", "file")}
+                  title="Browse for a local .cu or .py file"
+                >
+                  <FileCode2 className="h-3.5 w-3.5" />
+                  Browse
+                </Button>
+              ) : null}
+            </div>
           </Field>
 
           <div className="grid gap-4 sm:grid-cols-2">
@@ -261,22 +366,50 @@ export function ComposeInvestigationDialog({
 
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Log file" htmlFor="log-path" hint="optional">
-              <Input
-                id="log-path"
-                value={form.log_path}
-                onChange={(event) => update("log_path", event.target.value)}
-                placeholder="logs/train.log"
-                className="mono"
-              />
+              <div className="flex gap-1.5">
+                <Input
+                  id="log-path"
+                  value={form.log_path}
+                  onChange={(event) => update("log_path", event.target.value)}
+                  placeholder="logs/train.log"
+                  className="mono"
+                />
+                {!isDemo ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    loading={picking === "log_path"}
+                    onClick={() => void pickPath("log_path", "file")}
+                    title="Browse for a local log file"
+                  >
+                    <FileCode2 className="h-3.5 w-3.5" />
+                  </Button>
+                ) : null}
+              </div>
             </Field>
             <Field label="Log directory" htmlFor="log-dir" hint="optional">
-              <Input
-                id="log-dir"
-                value={form.log_dir}
-                onChange={(event) => update("log_dir", event.target.value)}
-                placeholder="fixtures/logs/WT-001"
-                className="mono"
-              />
+              <div className="flex gap-1.5">
+                <Input
+                  id="log-dir"
+                  value={form.log_dir}
+                  onChange={(event) => update("log_dir", event.target.value)}
+                  placeholder="fixtures/logs/WT-001"
+                  className="mono"
+                />
+                {!isDemo ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    loading={picking === "log_dir"}
+                    onClick={() => void pickPath("log_dir", "folder")}
+                    title="Browse for a local log folder"
+                  >
+                    <FolderOpen className="h-3.5 w-3.5" />
+                  </Button>
+                ) : null}
+              </div>
             </Field>
           </div>
 

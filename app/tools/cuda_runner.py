@@ -288,7 +288,7 @@ def _find_vcvars() -> str | None:
         Path(os.environ.get("ProgramFiles", r"C:\Program Files")),
         Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")),
     ]
-    years = ("2022", "2019", "2017")
+    years = ("18", "2026", "2025", "2022", "2019", "2017")
     editions = ("Community", "Professional", "Enterprise", "BuildTools", "Preview")
     for root in roots:
         for year in years:
@@ -305,6 +305,48 @@ def _find_vcvars() -> str | None:
                 )
                 if candidate.is_file():
                     return str(candidate)
+        vs_base = root / "Microsoft Visual Studio"
+        if vs_base.is_dir():
+            for candidate in sorted(vs_base.glob("*/*/VC/Auxiliary/Build/vcvars64.bat"), reverse=True):
+                if candidate.is_file():
+                    return str(candidate)
+    return None
+
+
+_VCVARS_ENV_CACHE: dict[str, dict[str, str]] = {}
+
+
+def _vcvars_env() -> dict[str, str] | None:
+    if sys.platform != "win32":
+        return None
+    vcvars = _find_vcvars()
+    if not vcvars:
+        return None
+    cached = _VCVARS_ENV_CACHE.get(vcvars)
+    if cached is not None:
+        return {**os.environ, **cached}
+    cmd_str = f'cmd.exe /d /s /c "call "{vcvars}" >nul 2>&1 && set"'
+    try:
+        completed = subprocess.run(
+            cmd_str,
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if completed.returncode != 0:
+        return None
+    captured: dict[str, str] = {}
+    for line in completed.stdout.splitlines():
+        if "=" in line:
+            key, _, val = line.partition("=")
+            if key:
+                captured[key] = val
+    if captured:
+        _VCVARS_ENV_CACHE[vcvars] = captured
+        return {**os.environ, **captured}
     return None
 
 
@@ -356,23 +398,14 @@ def compile_cuda(
         argv.append(f"-arch=sm_{target_arch}")
 
     vcvars = _find_vcvars() if sys.platform == "win32" else None
-    command: list[str]
-    if vcvars:
-        command = [
-            "cmd.exe",
-            "/d",
-            "/s",
-            "/c",
-            f'call "{vcvars}" >nul && {subprocess.list2cmdline(argv)}',
-        ]
-    else:
-        command = argv
+    run_env = _vcvars_env() if vcvars else None
 
     started = time.monotonic()
     try:
         completed = subprocess.run(
-            command,
+            argv,
             cwd=str(root),
+            env=run_env,
             capture_output=True,
             text=True,
             timeout=max(1.0, min(float(timeout_s), 900.0)),

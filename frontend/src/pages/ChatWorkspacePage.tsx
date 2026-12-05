@@ -8,7 +8,7 @@ import {
   X,
 } from "lucide-react";
 import { AnimatePresence, motion } from "framer-motion";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { ChatComposer } from "../components/chat/ChatComposer";
 import { ChatConversation } from "../components/chat/ChatConversation";
@@ -19,10 +19,11 @@ import { Badge } from "../components/ui/Badge";
 import { Button } from "../components/ui/Button";
 import { RetroAiChat } from "../components/ui/retro-ai-chat";
 import { useDataMode } from "../data/DataModeProvider";
+import { describeApiError } from "../hooks/useAsync";
 import { useRun } from "../hooks/useRun";
 import { useRuns } from "../hooks/useRuns";
 import { cn } from "../lib/utils";
-import type { CreateRunPayload, RunSnapshot } from "../types/api";
+import type { ChatMessage, CreateRunPayload, RunSnapshot } from "../types/api";
 
 interface ChatLocationState {
   incidentText?: string;
@@ -32,12 +33,16 @@ export function ChatWorkspacePage() {
   const { runId } = useParams<{ runId?: string }>();
   const location = useLocation();
   const navigate = useNavigate();
-  const { health, isDemo, isLive, probing } = useDataMode();
+  const { client, health, isDemo, isLive, probing } = useDataMode();
   const runs = useRuns(24);
   const run = useRun(runId);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [composeOpen, setComposeOpen] = useState(false);
   const [seedText, setSeedText] = useState("");
+  const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
+  const [chatSending, setChatSending] = useState(false);
+  const [chatError, setChatError] = useState<string | null>(null);
   const [approvalMode, setApprovalMode] = useState<"approve" | "reject" | null>(null);
   const [decisionNotice, setDecisionNotice] = useState<{
     approved: boolean;
@@ -61,7 +66,58 @@ export function ChatWorkspacePage() {
     setMobileOpen(false);
     setApprovalMode(null);
     setDecisionNotice(null);
+    setChatError(null);
   }, [runId]);
+
+  useEffect(() => {
+    if (!runId) {
+      setChatMessages([]);
+      return;
+    }
+    let active = true;
+    const controller = new AbortController();
+    client
+      .getChat(runId, controller.signal)
+      .then((messages) => {
+        if (active) setChatMessages(messages);
+      })
+      .catch(() => {
+        // Ignore transient 404 before run artifacts or mock entries settle.
+      });
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [client, runId, snapshot?.status]);
+
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (el && (chatMessages.length > 0 || chatSending)) {
+      el.scrollTop = el.scrollHeight;
+    }
+  }, [chatMessages.length, chatSending]);
+
+  async function handleSendChat(message: string) {
+    if (!runId || chatSending) return;
+    setChatError(null);
+    setChatSending(true);
+    setChatMessages((current) => [
+      ...current,
+      { role: "user", content: message, ts: new Date().toISOString() },
+    ]);
+    try {
+      const response = await client.sendChat(runId, message);
+      setChatMessages(response.messages ?? []);
+      runs.reload();
+      if (response.spawned_run_id && response.spawned_run_id !== runId) {
+        navigate(`/chat/${encodeURIComponent(response.spawned_run_id)}`);
+      }
+    } catch (cause) {
+      setChatError(describeApiError(cause));
+    } finally {
+      setChatSending(false);
+    }
+  }
 
   function openForm(text?: string) {
     setSeedText(text ?? "");
@@ -232,7 +288,7 @@ export function ChatWorkspacePage() {
 
           {runId ? (
             <>
-              <div className="relative min-h-0 flex-1 overflow-y-auto scroll-area">
+              <div ref={scrollRef} className="relative min-h-0 flex-1 overflow-y-auto scroll-area">
                 <ChatConversation
                   runId={runId}
                   prompt={prompt}
@@ -244,6 +300,9 @@ export function ChatWorkspacePage() {
                   malformedCount={run.malformedCount}
                   decisionNotice={decisionNotice}
                   demo={isDemo}
+                  chatMessages={chatMessages}
+                  chatSending={chatSending}
+                  chatError={chatError}
                   onReload={run.reload}
                   onApprove={() => setApprovalMode("approve")}
                   onReject={() => setApprovalMode("reject")}
@@ -251,9 +310,10 @@ export function ChatWorkspacePage() {
               </div>
               <div className="relative shrink-0">
                 <ChatComposer
-                  onSubmit={(text) => openForm(text)}
+                  onSubmit={(text) => void handleSendChat(text)}
                   onOpenForm={(text) => openForm(text)}
                   disabled={probing}
+                  sending={chatSending}
                 />
               </div>
             </>

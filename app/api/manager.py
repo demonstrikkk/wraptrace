@@ -25,7 +25,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
 
-from langchain_core.messages import AIMessage, HumanMessage
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from langchain_core.tools import StructuredTool
 from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.prebuilt import create_react_agent
@@ -49,6 +49,54 @@ TERMINAL: frozenset[str] = frozenset({"completed", "failed"})
 
 def _now() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
+
+
+def _is_length_truncated(msg: AIMessage) -> bool:
+    meta = getattr(msg, "response_metadata", None) or {}
+    reason = meta.get("finish_reason") or meta.get("stop_reason") or ""
+    return str(reason).lower() in {"length", "max_tokens"}
+
+
+def _complete_truncated_reply(
+    model: Any,
+    system: str,
+    lc_messages: list[Any],
+    last_ai: AIMessage | None,
+    *,
+    max_continuations: int = 2,
+) -> str:
+    if last_ai is None:
+        return ""
+    reply = content_text(last_ai.content).strip()
+    if not reply or not _is_length_truncated(last_ai):
+        return reply
+
+    current: AIMessage = last_ai
+    for _ in range(max_continuations):
+        if not _is_length_truncated(current):
+            break
+        cont_messages = [
+            SystemMessage(content=system),
+            *lc_messages,
+            AIMessage(content=reply),
+            HumanMessage(
+                content=(
+                    "Your previous response was cut off at the token limit right after:\n"
+                    f"{reply[-240:]}\n"
+                    "Continue verbatim from immediately after that exact text without "
+                    "repeating earlier lines, and close any open markdown code fence at the end."
+                )
+            ),
+        ]
+        next_msg = model.invoke(cont_messages)
+        if not isinstance(next_msg, AIMessage):
+            break
+        addition = content_text(next_msg.content)
+        if not addition.strip():
+            break
+        reply = f"{reply}{addition}"
+        current = next_msg
+    return reply.strip()
 
 
 class RunConflict(RuntimeError):
@@ -253,6 +301,7 @@ class RunManager:
         payload["request"] = {
             "incident_text": session.request.incident_text,
             "repo_root": str(session.request.repo_root),
+            "existing_script_paths": list(session.request.existing_script_paths),
             "base_sha": session.request.base_sha,
             "target_sha": session.request.target_sha,
             "training_command": session.request.training_command,
@@ -642,9 +691,17 @@ class RunManager:
             def _run_live_pipeline(
                 incident_prompt: str,
                 cuda_or_training_command: str | None = None,
+                repo_root: str | None = None,
+                file_paths: list[str] | None = None,
             ) -> str:
                 """Run a fresh live diagnosis, isolated patch, profiling, and verification pass."""
                 cmd = (cuda_or_training_command or "").strip() or req_meta.get("training_command")
+                chosen_repo = (repo_root or "").strip() or req_meta.get("repo_root") or str(self.settings.repository_root)
+                chosen_scripts = (
+                    list(file_paths)
+                    if file_paths
+                    else list(req_meta.get("existing_script_paths") or [])
+                )
                 payload: dict[str, Any] = {
                     "incident_id": self.new_run_id(),
                     "text": incident_prompt.strip()
@@ -652,8 +709,8 @@ class RunManager:
                         "Analyze the target code, optimize bottlenecks on an isolated copy, "
                         "benchmark/profile improvements, and pause for approval."
                     ),
-                    "repo_root": req_meta.get("repo_root") or str(self.settings.repository_root),
-                    "existing_script_paths": list(req_meta.get("existing_script_paths") or []),
+                    "repo_root": chosen_repo,
+                    "existing_script_paths": chosen_scripts,
                     "training_command": cmd,
                     "tools_mode": "live",
                 }
@@ -686,7 +743,10 @@ class RunManager:
                 "After the tool completes, report the spawned `run_id`, measured diagnosis, code "
                 "diff, verification verdict, SQL nsys/ncu profile status, and before/after "
                 "improvement metrics, and tell the user they can approve applying the patch to "
-                "the real file."
+                "the real file. "
+                "When the user asks for complete source code or to finish an incomplete listing, "
+                "omit redundant prose tables and duplicate baseline copies—output the clean, "
+                "complete, self-contained file directly so it finishes cleanly."
             )
             lc_messages: list[Any] = [
                 HumanMessage(content="RUN CONTEXT:\n" + json.dumps(ctx_payload, indent=2, default=str)),
@@ -700,13 +760,12 @@ class RunManager:
 
             agent = create_react_agent(model, tools=[live_tool], prompt=system)
             agent_state = agent.invoke({"messages": lc_messages}, config={"recursion_limit": 8})
-            reply = ""
+            last_ai: AIMessage | None = None
             for msg in reversed(agent_state.get("messages") or []):
-                if isinstance(msg, AIMessage):
-                    candidate = content_text(msg.content).strip()
-                    if candidate:
-                        reply = candidate
-                        break
+                if isinstance(msg, AIMessage) and content_text(msg.content).strip():
+                    last_ai = msg
+                    break
+            reply = _complete_truncated_reply(model, system, lc_messages, last_ai)
             if not reply:
                 reply = "(model returned an empty response)"
         else:

@@ -8,6 +8,8 @@ a tool where it can be recorded and tested.
 from __future__ import annotations
 
 import json
+import re
+from collections.abc import Callable
 from typing import Any
 
 from app.config.providers import LayerMode
@@ -18,6 +20,7 @@ from app.models.errors import (
     FixtureExhausted,
     FixtureMiss,
     PolicyViolation,
+    ProviderUnavailable,
 )
 
 # Errors that represent a deterministic rejection or a bad call. Retrying them
@@ -87,6 +90,73 @@ def first_sie_response(
     if not isinstance(first, dict):
         return None, f"SIE returned a malformed {boundary} response"
     return first, None
+
+
+_SIE_TEXT_LIMIT = 1000
+_SIE_RETRY_LIMIT = 400
+_CODE_DUMP_RE = re.compile(r"```[\s\S]*?```", re.MULTILINE)
+_CPP_START_RE = re.compile(
+    r"(?m)^(?:#include\b|__global__\b|__device__\b|template\s*<|int\s+main\s*\(|void\s+\w+\s*\()"
+)
+
+
+def sie_safe_text(text: str, *, limit: int = _SIE_TEXT_LIMIT) -> str:
+    """Keep short SIE inputs verbatim; condense oversized or code-heavy prompts."""
+    if len(text) <= limit:
+        return text
+
+    condensed = _CODE_DUMP_RE.sub(" [code block omitted] ", text)
+    cpp_match = _CPP_START_RE.search(condensed)
+    if cpp_match and cpp_match.start() >= 40:
+        condensed = condensed[: cpp_match.start()].rstrip() + " [source code omitted]"
+    condensed = re.sub(r"\s+", " ", condensed).strip()
+    if len(condensed) <= limit:
+        return condensed
+
+    cut = condensed[:limit]
+    if " " in cut[limit // 2 :]:
+        cut = cut.rsplit(" ", 1)[0]
+    return cut.strip()
+
+
+def sie_extract_resilient(
+    ctx: RunContext,
+    request_builder: Callable[[Any, str, str], dict[str, Any]],
+    text: str,
+) -> tuple[dict[str, Any], list[dict[str, Any]] | None, str | None]:
+    """Call ctx.sie.extract with length protection and transient 5xx resilience."""
+    bounded = sie_safe_text(text, limit=_SIE_TEXT_LIMIT)
+    request = request_builder(ctx.settings, ctx.run_id, bounded)
+    try:
+        responses = ctx.sie.extract(
+            request["model"],
+            request["items"],
+            labels=request["labels"],
+            instruction=request["instruction"],
+        )
+        return request, responses, None
+    except ProviderUnavailable as exc:
+        msg = str(exc).lower()
+        transient = any(
+            token in msg for token in ("unavailable after retries", "internal error", "timeout")
+        )
+        if not transient:
+            raise
+        if len(bounded) > _SIE_RETRY_LIMIT:
+            compact = sie_safe_text(text, limit=_SIE_RETRY_LIMIT)
+            if compact != bounded:
+                request = request_builder(ctx.settings, ctx.run_id, compact)
+                try:
+                    responses = ctx.sie.extract(
+                        request["model"],
+                        request["items"],
+                        labels=request["labels"],
+                        instruction=request["instruction"],
+                    )
+                    return request, responses, None
+                except ProviderUnavailable as retry_exc:
+                    return request, None, str(retry_exc)
+        return request, None, str(exc)
 
 
 def _tool_attempt_limit(ctx: RunContext) -> int:
@@ -227,14 +297,16 @@ def summarise_tool_payload(tool_name: str, payload: dict[str, Any]) -> str:
         )
     if tool_name == "run_training_benchmark":
         metrics = payload.get("metrics") or {}
-        timings = metrics.get("cuda_timings_ms")
-        if isinstance(timings, dict) and timings:
-            timing_text = ", ".join(f"{key}={value} ms" for key, value in timings.items())
-            return (
-                f"CUDA benchmark: {metrics.get('samples_per_second')} samples/s, "
-                f"step {metrics.get('median_step_time_ms')} ms, "
-                f"correct={metrics.get('cuda_correct')}; {timing_text}"
-            )
+        timings = metrics.get("cuda_timings_ms") or payload.get("timings")
+        if isinstance(timings, dict):
+            non_null = {k: v for k, v in timings.items() if v is not None}
+            if non_null:
+                timing_text = ", ".join(f"{key}={value}" for key, value in non_null.items())
+                return (
+                    f"CUDA benchmark: {metrics.get('samples_per_second')} samples/s, "
+                    f"step {metrics.get('median_step_time_ms')} ms, "
+                    f"correct={metrics.get('cuda_correct')}; {timing_text}"
+                )
         return (
             f"benchmark: {metrics.get('samples_per_second')} samples/s, "
             f"step {metrics.get('median_step_time_ms')} ms, "

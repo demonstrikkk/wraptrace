@@ -11,6 +11,7 @@ import {
   GitPullRequest,
   History,
   ListTree,
+  MessageSquare,
   RefreshCw,
   ScrollText,
   ShieldCheck,
@@ -183,6 +184,12 @@ export function InvestigationWorkspacePage() {
         actions={
           <>
             <CopyButton value={runId} label="Copy run ID" />
+            <Button asChild size="sm" variant="outline">
+              <Link to={`/chat/${encodeURIComponent(runId)}`}>
+                <MessageSquare className="h-3.5 w-3.5" />
+                Chat
+              </Link>
+            </Button>
             <Button
               size="sm"
               variant="secondary"

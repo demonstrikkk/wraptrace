@@ -1,9 +1,12 @@
 import type {
   ApprovalDecision,
+  ChatMessage,
+  ChatReplyResponse,
   CreateRunPayload,
   DemoIncident,
   HealthResponse,
   HistoricalCorpusIncident,
+  PickPathResponse,
   RunSnapshot,
   RunSummary,
   StreamStatus,
@@ -235,6 +238,13 @@ export interface WarpTraceClient {
     signal?: AbortSignal,
   ): Promise<RunSnapshot>;
   getArchivedEvents(runId: string, signal?: AbortSignal): Promise<TimelineEvent[]>;
+  getChat(runId: string, signal?: AbortSignal): Promise<ChatMessage[]>;
+  sendChat(runId: string, message: string, signal?: AbortSignal): Promise<ChatReplyResponse>;
+  pickLocalPath(
+    kind: "file" | "folder",
+    initialDir?: string,
+    signal?: AbortSignal,
+  ): Promise<PickPathResponse>;
   subscribeRunEvents(runId: string, handlers: RunEventHandlers): () => void;
   artifactUrl(runId: string, artifactPath: string): string;
   reportMarkdownUrl(runId: string): string;
@@ -297,6 +307,27 @@ export const liveClient: WarpTraceClient = {
       throw error;
     }
   },
+  getChat: async (runId, signal) => {
+    const payload = await request<{ messages?: ChatMessage[] }>(
+      `/api/runs/${encodeRunId(runId)}/chat`,
+      { signal },
+    );
+    return Array.isArray(payload.messages) ? payload.messages : [];
+  },
+  sendChat: (runId, message, signal) =>
+    request<ChatReplyResponse>(`/api/runs/${encodeRunId(runId)}/chat`, {
+      method: "POST",
+      body: { message },
+      signal,
+      timeoutMs: 390_000,
+    }),
+  pickLocalPath: (kind, initialDir, signal) =>
+    request<PickPathResponse>("/api/fs/pick", {
+      method: "POST",
+      body: { kind, initial_dir: initialDir || undefined },
+      signal,
+      timeoutMs: 125_000,
+    }),
   subscribeRunEvents,
   artifactUrl,
   reportMarkdownUrl,

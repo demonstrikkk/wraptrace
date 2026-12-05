@@ -148,8 +148,36 @@ export interface ApprovalRequest {
   candidate_sha256?: string | null;
   worktree?: string | null;
   verification?: ApprovalVerificationSummary | null;
+  comparison?: import("./profiles").ProfileComparison | null;
   promotable?: boolean;
   decision?: ApprovalDecision;
+}
+
+export interface ChatMessage {
+  role: "user" | "assistant" | string;
+  content: string;
+  ts?: string;
+  mode?: LayerMode | string;
+  spawned_run_id?: string | null;
+}
+
+export interface ChatHistoryResponse {
+  run_id: string;
+  messages: ChatMessage[];
+}
+
+export interface ChatReplyResponse {
+  run_id: string;
+  reply: string;
+  mode: LayerMode | string;
+  messages: ChatMessage[];
+  spawned_run_id?: string | null;
+}
+
+export interface PickPathResponse {
+  path: string | null;
+  cancelled: boolean;
+  reason?: string;
 }
 
 export interface BudgetSnapshot {

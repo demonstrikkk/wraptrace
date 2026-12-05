@@ -27,7 +27,8 @@ class ProfileService:
             raise RunNotFound(run_id)
 
         enabled = self.settings.enable_nsight_profiling
-        if not enabled:
+        path = self.settings.profile_db_file
+        if not enabled and not path.is_file():
             return self._response(
                 run_id,
                 enabled=False,
@@ -35,7 +36,6 @@ class ProfileService:
                 reason="Nsight profiling is disabled (ENABLE_NSIGHT_PROFILING=false)",
             )
 
-        path = self.settings.profile_db_file
         if not path.exists():
             return self._response(run_id, enabled=True, status="ok")
         if not path.is_file():
@@ -56,6 +56,14 @@ class ProfileService:
                 enabled=True,
                 status="unavailable",
                 reason=f"profile database is unavailable: {type(exc).__name__}: {exc}",
+            )
+
+        if not enabled and not profiles and record is None:
+            return self._response(
+                run_id,
+                enabled=False,
+                status="disabled",
+                reason="Nsight profiling is disabled (ENABLE_NSIGHT_PROFILING=false)",
             )
 
         comparison = (record or {}).get("comparison")

@@ -86,9 +86,20 @@ def _repo_path(repo_root: Path, relative: str) -> Path:
     return path
 
 
+def _is_git_repo_root(repo_root: Path) -> bool:
+    """Return True only when ``repo_root`` itself is a git repository top-level."""
+    probe = _run(["git", "rev-parse", "--show-toplevel"], repo_root)
+    if probe.returncode != 0 or not probe.stdout.strip():
+        return False
+    try:
+        return Path(probe.stdout.strip()).resolve() == repo_root.resolve()
+    except OSError:
+        return False
+
+
 def repository_snapshot(repo_root: Path, files: list[str]) -> dict[str, Any]:
     root = repo_root.resolve()
-    is_git = _run(["git", "rev-parse", "--is-inside-work-tree"], root).returncode == 0
+    is_git = _is_git_repo_root(root)
     snapshot: dict[str, Any] = {
         "repo_root": str(root),
         "is_git": is_git,
@@ -134,6 +145,34 @@ def repository_is_stale(
     return None
 
 
+_SKIP_COPY_DIRS = frozenset({".git", "venv", ".venv", "__pycache__", "artifacts", "node_modules"})
+_SKIP_COPY_EXTS = frozenset(
+    {".exe", ".msi", ".zip", ".7z", ".rar", ".tar", ".gz", ".iso", ".mp4", ".mov", ".mkv", ".avi", ".dmg"}
+)
+_MAX_COPY_FILE_BYTES = 10 * 1024 * 1024
+
+
+def _isolated_copy_ignore(directory: str, names: list[str]) -> set[str]:
+    ignored: set[str] = set()
+    dir_path = Path(directory)
+    for name in names:
+        if name in _SKIP_COPY_DIRS:
+            ignored.add(name)
+            continue
+        candidate = dir_path / name
+        if candidate.is_dir():
+            continue
+        if candidate.suffix.lower() in _SKIP_COPY_EXTS:
+            ignored.add(name)
+            continue
+        try:
+            if candidate.is_file() and candidate.stat().st_size > _MAX_COPY_FILE_BYTES:
+                ignored.add(name)
+        except OSError:
+            ignored.add(name)
+    return ignored
+
+
 def create_isolated_copy(
     repo_root: Path,
     worktree: Path,
@@ -152,7 +191,7 @@ def create_isolated_copy(
             )
 
     worktree.parent.mkdir(parents=True, exist_ok=True)
-    is_git = _run(["git", "rev-parse", "--is-inside-work-tree"], repo_root).returncode == 0
+    is_git = _is_git_repo_root(repo_root)
     if is_git:
         _prune_stale_worktrees(repo_root)
         added = _run(
@@ -166,9 +205,22 @@ def create_isolated_copy(
     shutil.copytree(
         repo_root,
         worktree,
-        ignore=shutil.ignore_patterns(".git", "venv", ".venv", "__pycache__", "artifacts"),
+        ignore=_isolated_copy_ignore,
     )
     return "directory-copy"
+
+
+_APPLY_STRATEGIES: tuple[tuple[str, str, list[str]], ...] = (
+    ("exact", "check", []),
+    ("recount", "check-recount", ["--recount"]),
+    ("recount-ignore-whitespace", "check-recount-ws", ["--recount", "--ignore-whitespace"]),
+    ("recount-c1", "check-recount-c1", ["--recount", "--ignore-whitespace", "-C1"]),
+    (
+        "recount-unidiff-zero",
+        "check-recount-zero",
+        ["--recount", "--ignore-whitespace", "--unidiff-zero"],
+    ),
+)
 
 
 def apply_diff_strict(
@@ -180,28 +232,32 @@ def apply_diff_strict(
     validation.setdefault("repair_attempt", 0)
     validation["status"] = "checking"
 
-    check = _run(["git", "apply", "--check", str(diff_path)], target_dir)
-    validation["attempts"].append(_attempt("check", check))
-    apply_args = ["git", "apply"]
-    if check.returncode != 0:
-        recount = _run(
-            ["git", "apply", "--check", "--recount", str(diff_path)],
-            target_dir,
-        )
-        validation["attempts"].append(_attempt("check-recount", recount))
-        validation["repair_attempt"] = 1
-        if recount.returncode != 0:
-            validation["status"] = "rejected"
-            message = (
-                "patch does not apply cleanly after one recount repair attempt: "
-                f"{check.stderr.strip()[:600] or recount.stderr.strip()[:600]}"
-            )
-            validation["reason"] = message
-            return message
-        apply_args = ["git", "apply", "--recount"]
-        validation["mode"] = "recount"
+    chosen_flags: list[str] | None = None
+    first_err = ""
+    for idx, (mode_name, attempt_name, flags) in enumerate(_APPLY_STRATEGIES):
+        probe = _run(["git", "apply", "--check", *flags, str(diff_path)], target_dir)
+        validation["attempts"].append(_attempt(attempt_name, probe))
+        if idx > 0:
+            validation["repair_attempt"] = 1
+        if probe.returncode == 0:
+            chosen_flags = flags
+            validation["mode"] = mode_name
+            break
+        err_text = probe.stderr.strip()[:600]
+        if err_text and not first_err:
+            first_err = err_text
 
-    applied = _run([*apply_args, str(diff_path)], target_dir)
+    if chosen_flags is None:
+        validation["status"] = "rejected"
+        last_err = str(validation["attempts"][-1]["stderr"]) if validation["attempts"] else ""
+        message = (
+            "patch does not apply cleanly after one recount repair attempt: "
+            f"{first_err or last_err}"
+        )
+        validation["reason"] = message
+        return message
+
+    applied = _run(["git", "apply", *chosen_flags, str(diff_path)], target_dir)
     validation["attempts"].append(_attempt("apply", applied))
     if applied.returncode != 0:
         validation["status"] = "rejected"

@@ -13,16 +13,19 @@ from typing import Any
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 
 from app.api.manager import RunConflict, RunManager, RunNotFound
 from app.api.routes import catalog, patches, runs
 from app.config.providers import ConfigError, resolve_modes
-from app.config.settings import Settings, get_settings
+from app.config.settings import PROJECT_ROOT, Settings, get_settings
 from app.models.errors import PolicyViolation
 from app.orchestration import OrchestrationError, OrchestratorRegistry
 from app.services import CatalogService, ProfileService, RunService, ServiceConflict
 
 CONSOLE = Path(__file__).with_name("console.html")
+FRONTEND_DIST = PROJECT_ROOT / "frontend" / "dist"
+FRONTEND_INDEX = FRONTEND_DIST / "index.html"
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -85,8 +88,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def policy_error(_: Request, exc: PolicyViolation) -> JSONResponse:
         return JSONResponse(status_code=403, content={"detail": str(exc)})
 
+    @app.get("/console", response_class=HTMLResponse)
+    def legacy_console() -> HTMLResponse:
+        if not CONSOLE.is_file():
+            return HTMLResponse("console.html is missing", status_code=500)
+        return HTMLResponse(CONSOLE.read_text(encoding="utf-8"))
+
     @app.get("/", response_class=HTMLResponse)
     def console() -> HTMLResponse:
+        if FRONTEND_INDEX.is_file():
+            return HTMLResponse(FRONTEND_INDEX.read_text(encoding="utf-8"))
         if not CONSOLE.is_file():
             return HTMLResponse("console.html is missing", status_code=500)
         return HTMLResponse(CONSOLE.read_text(encoding="utf-8"))
@@ -124,6 +135,26 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(runs.router)
     app.include_router(patches.router)
     app.include_router(catalog.router)
+
+    frontend_assets = FRONTEND_DIST / "assets"
+    if frontend_assets.is_dir():
+        app.mount("/assets", StaticFiles(directory=str(frontend_assets)), name="frontend-assets")
+
+    for spa_route in (
+        "/chat",
+        "/chat/{subpath:path}",
+        "/overview",
+        "/investigations",
+        "/investigations/{subpath:path}",
+        "/history",
+        "/patches",
+        "/patches/{subpath:path}",
+        "/verification",
+        "/verification/{subpath:path}",
+        "/tools",
+    ):
+        app.add_api_route(spa_route, console, methods=["GET"], response_class=HTMLResponse, include_in_schema=False)
+
     return app
 
 

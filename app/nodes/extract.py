@@ -12,7 +12,12 @@ from langgraph.runtime import Runtime
 
 from app.graph.context import RunContext
 from app.graph.state import WarpTraceState
-from app.nodes.common import add_evidence, evidence_snapshot, first_sie_response
+from app.nodes.common import (
+    add_evidence,
+    evidence_snapshot,
+    first_sie_response,
+    sie_extract_resilient,
+)
 from app.sie_requests import extraction_request
 
 _LABEL_TO_FIELD = {
@@ -49,15 +54,13 @@ def extract_incident(state: WarpTraceState, runtime: Runtime[RunContext]) -> dic
         except Exception:  # noqa: BLE001 - a missing log is not fatal to extraction
             pass
 
-    request = extraction_request(ctx.settings, ctx.run_id, text)
-    responses = ctx.sie.extract(
-        request["model"],
-        request["items"],
-        labels=request["labels"],
-        instruction=request["instruction"],
-    )
-    response, error = first_sie_response(responses, boundary="extraction")
-    response = response or {}
+    request, responses, call_error = sie_extract_resilient(ctx, extraction_request, text)
+    if call_error is not None:
+        response: dict[str, Any] = {}
+        error: str | None = f"SIE extraction unavailable: {call_error}"
+    else:
+        raw_response, error = first_sie_response(responses, boundary="extraction")
+        response = raw_response or {}
 
     entities = response.get("entities")
     if entities is None:

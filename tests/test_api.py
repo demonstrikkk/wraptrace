@@ -264,3 +264,107 @@ def test_tools_mode_validation_and_session_request_metadata(settings_factory, tm
     assert summary["status"] == "awaiting_approval", summary
     assert summary["approval_pending"] is True
     assert summary["request"]["tools_mode"] == "fixture"
+
+
+def test_single_file_cu_path_without_repo_root_resolves_parent_dir(settings_factory, tmp_path: Path) -> None:
+    from app.runtime import RunRequest
+
+    cuda_dir = tmp_path / "downloads"
+    cuda_dir.mkdir()
+    cu_file = cuda_dir / "main.cu"
+    cu_file.write_text("int main() { return 0; }\n", encoding="utf-8")
+
+    settings = settings_factory(repository_root=tmp_path / "missing_default_repo")
+    req = RunRequest.from_incident(
+        {
+            "incident_id": "WT-CU-FILE",
+            "text": "Optimize main.cu",
+            "existing_script_paths": [str(cu_file)],
+            "tools_mode": "live",
+        },
+        settings,
+    )
+    assert req.repo_root == cuda_dir.resolve()
+    assert req.existing_script_paths == ["main.cu"]
+    assert req.training_command == "main.cu"
+
+
+def test_custom_quoted_and_folder_paths_and_fs_pick_guard(settings_factory, tmp_path: Path) -> None:
+    from app.runtime import RunRequest
+
+    custom_dir = tmp_path / "my_cuda_proj"
+    nested = custom_dir / "src"
+    nested.mkdir(parents=True)
+    cu = nested / "block.cu"
+    cu.write_text("int main() { return 0; }\n", encoding="utf-8")
+    log_file = custom_dir / "train.log"
+    log_file.write_text("ok\n", encoding="utf-8")
+
+    settings = settings_factory(repository_root=tmp_path / "missing_default_repo")
+    req = RunRequest.from_incident(
+        {
+            "incident_id": "WT-CUSTOM-PATH",
+            "text": "Optimize block.cu",
+            "repo_root": f'"{custom_dir}"',
+            "existing_script_paths": [f'"{cu}"'],
+            "training_command": f'"{cu}"',
+            "log_path": f'"{log_file}"',
+            "log_dir": f'"{custom_dir}"',
+        },
+        settings,
+    )
+    assert req.repo_root == custom_dir.resolve()
+    assert req.existing_script_paths == ["src/block.cu"]
+    assert req.training_command == "src/block.cu"
+    assert req.log_path == "train.log"
+    assert req.log_dir == str(custom_dir)
+
+    req_file_as_repo = RunRequest.from_incident(
+        {
+            "incident_id": "WT-FILE-REPO",
+            "text": "Optimize block.cu",
+            "repo_root": str(cu),
+        },
+        settings,
+    )
+    assert req_file_as_repo.repo_root == nested.resolve()
+    assert req_file_as_repo.existing_script_paths == ["block.cu"]
+    assert req_file_as_repo.training_command == "block.cu"
+
+    restricted = settings_factory(
+        repository_root=custom_dir,
+        artifact_root=tmp_path / "artifacts",
+        fixture_root=FIXTURES,
+        db_path=tmp_path / "artifacts" / "api.sqlite3",
+        allowed_repo_roots=[custom_dir],
+    )
+    client = TestClient(create_app(restricted))
+    assert client.post("/api/fs/pick", json={"kind": "folder"}).status_code == 403
+
+
+def test_complete_truncated_reply_stitches_length_continuations() -> None:
+    from langchain_core.messages import AIMessage, HumanMessage
+
+    from app.api.manager import _complete_truncated_reply
+
+    class _FakeModel:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def invoke(self, messages: list[object]) -> AIMessage:
+            self.calls += 1
+            return AIMessage(
+                content="\n  CUDA_CHECK(cudaMalloc((void**)&d_out, 16));\n  return 0;\n}\n```",
+                response_metadata={"finish_reason": "stop"},
+            )
+
+    model = _FakeModel()
+    first = AIMessage(
+        content="```cuda\nint main() {\n  // FIX",
+        response_metadata={"finish_reason": "length"},
+    )
+    stitched = _complete_truncated_reply(model, "sys", [HumanMessage(content="code?")], first)
+    assert model.calls == 1
+    assert "// FIX" in stitched
+    assert "CUDA_CHECK(cudaMalloc((void**)&d_out, 16));" in stitched
+    assert stitched.endswith("```")

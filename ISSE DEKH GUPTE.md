@@ -107,32 +107,40 @@ python -m uvicorn app.api.main:app --host 127.0.0.1 --port 8000 --reload
 
 ---
 
-## 3. Frontend Guide (`app/api/console.html`)
+## 3. Frontend Guide (`frontend/` React Command Center + Classic `/console`)
 
-The frontend is a self-contained, zero-build single-page console served directly by FastAPI at **http://127.0.0.1:8000/** (no Node build step required).
+After pulling the React frontend (`frontend/`), WarpTrace ships with a full React + Vite + Tailwind + TypeScript workspace served on `/` (with the classic zero-build HTML console still preserved at `/console`).
 
-### Starting an Investigation
-1. Open **http://127.0.0.1:8000/**.
-2. Choose a preset or enter custom fields:
-   - **Load demo**: loads the recorded PyTorch regression fixture (`configs/train.yaml`, `tools_mode = fixture`).
-   - **Load vector_add_3D**: populates `repo_root = live_tests/vector_add_3d`, `training_command = vector_add_3D.cu`, and `tools_mode = live`.
-   - Or point **Repository** + **Training / CUDA command** at any local repo (e.g. a `.cu` file or Python training script) and select `Tools mode`.
-3. Click **Start run**.
-4. Watch the live SSE **Event Timeline**: intake -> baseline `reproduce_incident` (`nvcc` compile/run + `nsys`/`ncu` -> SQLite) -> parallel diagnostics -> multi-round specialist debate -> `patch_proposal` -> `apply_patch` (isolated copy) -> `verify` (before/after comparison in SQLite).
+### Build & Run the React Frontend
+```bash
+cd frontend
+npm install
+npm run typecheck
+npm run build        # Outputs production bundle to frontend/dist/
+```
+- **Single-port mode (recommended)**: When `frontend/dist/index.html` exists, starting the FastAPI server (`python -m uvicorn app.api.main:app --host 127.0.0.1 --port 8001`) serves **both** the React Command Center at `/` (plus `/chat`, `/overview`, `/investigations`, `/patches`, `/verification`, `/history`, `/tools`) and the `/api/*` backend routes on the same origin.
+- **Dev server mode (HMR)**: Run `cd frontend && npm run dev` (serves at `http://localhost:5173`, proxying `/api` to `WARPTRACE_API_TARGET` or `http://127.0.0.1:8000`). If running the backend on port `8001`, start Vite with:
+  ```bash
+  WARPTRACE_API_TARGET=http://127.0.0.1:8001 npm run dev
+  ```
+
+### Starting an Investigation in React UI
+1. Open the React UI (e.g. `http://127.0.0.1:8001/` -> `/chat` or `/overview`).
+2. Click `+` / **New investigation** (or type a prompt on `/chat`).
+3. Use either preset button inside the form:
+   - **Load demo incident**: loads the recorded PyTorch regression fixture (`configs/train.yaml`, `tools_mode = fixture`).
+   - **Load vector_add_3D (CUDA)**: populates `repo_root = fixtures/cuda/vector_add_3d`, `existing_script_paths = vector_add_3D.cu`, `training_command = vector_add_3D.cu`, and `tools_mode = live` (also auto-populated if your `/chat` seed prompt mentions `vector_add_3D.cu`).
+4. Click **Start investigation**. Watch live SSE events stream into the conversation timeline (`intake` -> `reproduce_incident` -> diagnostics -> debate -> `patch_proposal` -> `apply_patch` -> `verify`).
 
 ### Reviewing & Approving Changes
-- Once verification finishes cleanly (`PASS`), the run pauses in `awaiting_approval` and displays the **Verified on copy — approve to apply to real code** card with:
-  - Target files (`changed_existing_files`)
-  - Verification verdict & SQLite before/after highlights
-  - Full unified diff (`patch.diff`)
-- Click **Approve and apply to real code** to promote the patch to the real repository, or **Reject (keep real code unchanged)** to keep the source unmodified.
+- Once verification completes (`PASS` or `INCONCLUSIVE`), `/chat/:runId`, `/investigations/:runId`, and `/patches/:runId` display the **Approval Request Card** with file list, SQLite before/after highlights, verification verdict, and diff viewer.
+- Click **Approve & promote** (verified live passes promote atomically to the real repository after a stale-check and backup) or **Reject patch** (leaves the real repository untouched).
 
-### Using "Chat with agent"
-- Select any active or past run and use the **Chat with agent** box at the bottom of the right pane.
-- Ask questions grounded in SQLite profiles/diffs/reports (e.g., *"Why did consensus stop?"* or *"Explain the speedup metrics."*).
-- Or instruct the assistant to take action (e.g., *"Run the diagnosis on `vector_add_3D.cu`, optimize on an isolated copy, benchmark it again, and show me the improvement"*):
-  - In live mode, the chat agent calls `run_live_diagnosis_and_optimization`, waits for completion, saves the handoff summary, and returns `spawned_run_id`.
-  - The console automatically switches to `spawned_run_id` and refreshes **Recent runs** so you can review and approve the new verified patch directly.
+### Using Integrated "Chat with agent" (`/chat/:runId`)
+- While viewing any investigation in `/chat/:runId`, use the bottom composer to send messages directly to `POST /api/runs/{runId}/chat` (existing history loads from `GET /api/runs/{runId}/chat`).
+- **Press `Enter`** (or `Ctrl+Enter`) to chat with the agent (`Shift+Enter` adds a newline; click `+` to open a separate new-investigation form).
+- Ask grounded questions (*"Why did it fail?"*, *"Summarize the speedup"*) or ask the assistant to act (*"Diagnose `vector_add_3D.cu`, optimize on an isolated copy, benchmark it, and show me the improvement"*):
+  - In live mode, the backend invokes `run_live_diagnosis_and_optimization`, compiles/runs/benchmarks on an isolated copy, stores profiles in SQLite, returns `spawned_run_id`, and the React workspace automatically opens `/chat/{spawned_run_id}` so you can review and approve the new verified patch immediately.
 
 ---
 

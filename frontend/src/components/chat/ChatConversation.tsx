@@ -31,7 +31,7 @@ import {
   humanize,
   timeAgo,
 } from "../../lib/utils";
-import type { RunSnapshot, StreamStatus, TimelineEvent } from "../../types/api";
+import type { ChatMessage, RunSnapshot, StreamStatus, TimelineEvent } from "../../types/api";
 
 function eventTone(node: string): "neutral" | "brass" | "sage" | "steel" | "rust" {
   if (node === "error") return "rust";
@@ -395,6 +395,9 @@ export interface ChatConversationProps {
     comment: string;
   } | null;
   demo: boolean;
+  chatMessages?: ChatMessage[];
+  chatSending?: boolean;
+  chatError?: string | null;
   onReload: () => void;
   onApprove: () => void;
   onReject: () => void;
@@ -411,6 +414,9 @@ export function ChatConversation({
   malformedCount,
   decisionNotice,
   demo,
+  chatMessages = [],
+  chatSending = false,
+  chatError = null,
   onReload,
   onApprove,
   onReject,
@@ -552,6 +558,76 @@ export function ChatConversation({
           )}
         </div>
       </div>
+
+      {chatMessages.map((msg, index) => {
+        const isUser = msg.role === "user";
+        if (isUser) {
+          return (
+            <div key={`${msg.ts ?? "u"}-${index}`} className="flex justify-end">
+              <div className="max-w-[86%] rounded-md rounded-br-xs border border-brass-500/25 bg-brass-500/[0.08] px-4 py-2.5">
+                <div className="flex items-center gap-2">
+                  <span className="label-caps text-brass-200/80">You</span>
+                  {msg.ts ? (
+                    <span className="mono ml-auto text-[9px] text-ivory-600">{formatTime(msg.ts)}</span>
+                  ) : null}
+                </div>
+                <p className="mt-1 whitespace-pre-wrap text-sm leading-relaxed text-ivory-100">
+                  {msg.content}
+                </p>
+              </div>
+            </div>
+          );
+        }
+        return (
+          <div key={`${msg.ts ?? "a"}-${index}`} className="flex gap-3">
+            <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-sm border border-steel-500/30 bg-steel-500/10 text-steel-200">
+              <Sparkles className="h-4 w-4" />
+            </span>
+            <div className="min-w-0 flex-1 rounded-md rounded-tl-xs border border-graphite-700/80 bg-graphite-900/75 px-4 py-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-semibold text-ivory-100">WarpTrace agent</span>
+                {msg.mode ? (
+                  <Badge tone={msg.mode === "live" ? "sage" : "brass"} className="text-[9px]">
+                    {msg.mode}
+                  </Badge>
+                ) : null}
+                {msg.spawned_run_id ? (
+                  <Link
+                    to={`/chat/${encodeURIComponent(msg.spawned_run_id)}`}
+                    className="mono inline-flex items-center gap-1 rounded-xs border border-brass-500/35 bg-brass-500/10 px-2 py-0.5 text-[10px] text-brass-200 hover:bg-brass-500/20"
+                  >
+                    Run {msg.spawned_run_id}
+                    <ArrowUpRight className="h-3 w-3" />
+                  </Link>
+                ) : null}
+                {msg.ts ? (
+                  <span className="mono ml-auto text-[9px] text-ivory-600">{formatTime(msg.ts)}</span>
+                ) : null}
+              </div>
+              <div className="mt-2 whitespace-pre-wrap break-words text-xs leading-relaxed text-ivory-200">
+                {msg.content}
+              </div>
+            </div>
+          </div>
+        );
+      })}
+
+      {chatSending ? (
+        <div className="flex gap-3">
+          <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-sm border border-brass-500/30 bg-brass-500/10 text-brass-200">
+            <Loader2 className="h-4 w-4 animate-spin" />
+          </span>
+          <div className="min-w-0 flex-1 rounded-md rounded-tl-xs border border-graphite-700/80 bg-graphite-900/60 px-4 py-3 text-xs text-ivory-400">
+            Running agent reasoning / isolated CUDA verification... This may take up to a few minutes if executing a full live pass.
+          </div>
+        </div>
+      ) : null}
+
+      {chatError ? (
+        <Callout tone="danger" title="Chat request failed">
+          {chatError}
+        </Callout>
+      ) : null}
     </div>
   );
 }

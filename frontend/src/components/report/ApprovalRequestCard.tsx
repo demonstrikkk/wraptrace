@@ -50,6 +50,16 @@ export function ApprovalRequestCard({
           <p className="text-xs leading-relaxed text-ivory-300">{request.rationale}</p>
         ) : null}
 
+        {request.comparison?.highlights && request.comparison.highlights.length > 0 ? (
+          <ul className="space-y-1 rounded-xs border border-sage-500/25 bg-sage-500/[0.05] px-3 py-2">
+            {request.comparison.highlights.map((highlight, idx) => (
+              <li key={idx} className="mono text-[11px] text-sage-200">
+                {highlight}
+              </li>
+            ))}
+          </ul>
+        ) : null}
+
         <div className="flex flex-wrap items-center gap-2">
           {request.changed_existing_files.map((file) => (
             <span

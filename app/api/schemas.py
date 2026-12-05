@@ -31,4 +31,9 @@ class ChatBody(BaseModel):
     message: str = Field(min_length=1, max_length=4000)
 
 
-__all__ = ["ApprovalBody", "ChatBody", "IncidentBody"]
+class PickPathBody(BaseModel):
+    kind: Literal["file", "folder"] = "file"
+    initial_dir: str | None = None
+
+
+__all__ = ["ApprovalBody", "ChatBody", "IncidentBody", "PickPathBody"]
