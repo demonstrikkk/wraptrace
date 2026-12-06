@@ -1,6 +1,7 @@
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
   Activity,
+  Brain,
   Command,
   Database,
   GitPullRequest,
@@ -37,6 +38,7 @@ const NAV_ICONS: Record<string, ReactNode> = {
   "/overview": <LayoutDashboard className="h-4 w-4" />,
   "/investigations": <Radar className="h-4 w-4" />,
   "/history": <History className="h-4 w-4" />,
+  "/memory": <Brain className="h-4 w-4" />,
   "/patches": <GitPullRequest className="h-4 w-4" />,
   "/verification": <ShieldCheck className="h-4 w-4" />,
   "/tools": <Wrench className="h-4 w-4" />,
@@ -45,6 +47,7 @@ const NAV_ICONS: Record<string, ReactNode> = {
 function sectionLabel(pathname: string): string {
   if (pathname.startsWith("/investigations")) return "Investigations";
   if (pathname.startsWith("/history")) return "Historical intelligence";
+  if (pathname.startsWith("/memory")) return "Memory";
   if (pathname.startsWith("/patches")) return "Patch & approval";
   if (pathname.startsWith("/verification")) return "Verification";
   if (pathname.startsWith("/tools")) return "Tool registry";

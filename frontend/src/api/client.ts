@@ -9,8 +9,18 @@ import type {
   HealthResponse,
   HistoricalCorpusIncident,
   LayerMode,
+  MemoryCreatePayload,
+  MemoryEntry,
+  MemoryProjectsResponse,
+  MemorySearchParams,
+  MemorySearchResponse,
+  MemoryUpdatePayload,
   PickPathResponse,
+  PlanApprovalPayload,
+  RunMemoryRecord,
   RunMode,
+  RunSettings,
+  RunSettingsResponse,
   RunSnapshot,
   RunSummary,
   StreamStatus,
@@ -26,13 +36,54 @@ export const API_BASE_URL = RAW_BASE.replace(/\/+$/, "");
 export class ApiError extends Error {
   readonly status: number;
   readonly detail: string;
+  /** Rejected field, when the server names one (settings 422 bodies). */
+  readonly field: string | null;
+  /** Accepted bounds for `field`, e.g. `{ ge: 1, le: 10 }`. */
+  readonly validRange: Record<string, unknown> | null;
 
-  constructor(status: number, detail: string) {
+  constructor(
+    status: number,
+    detail: string,
+    field: string | null = null,
+    validRange: Record<string, unknown> | null = null,
+  ) {
     super(`${status} ${detail}`);
     this.name = "ApiError";
     this.status = status;
     this.detail = detail;
+    this.field = field;
+    this.validRange = validRange;
   }
+}
+
+/** `{ ge: 1, le: 10 }` -> `ge 1, le 10`; empty or missing bounds -> "". */
+export function formatValidRange(range: Record<string, unknown> | null | undefined): string {
+  if (!range) return "";
+  return Object.entries(range)
+    .map(([key, value]) => `${key} ${typeof value === "string" ? value : JSON.stringify(value)}`)
+    .join(", ");
+}
+
+/**
+ * Reads a JSON error body. FastAPI uses `{detail}`; the settings route returns
+ * `{field, valid_range, message}`. The valid range is folded into `detail` so
+ * every existing `describeApiError` call site shows it without changes.
+ */
+function errorFromJsonBody(status: number, fallback: string, payload: unknown): ApiError {
+  const body = payload && typeof payload === "object" ? (payload as Record<string, unknown>) : {};
+  let detail = fallback;
+  if (typeof body.message === "string" && body.message) detail = body.message;
+  else if (typeof body.detail === "string") detail = body.detail;
+  else if (body.detail !== undefined) detail = JSON.stringify(body.detail);
+
+  const field = typeof body.field === "string" ? body.field : null;
+  const validRange =
+    body.valid_range && typeof body.valid_range === "object"
+      ? (body.valid_range as Record<string, unknown>)
+      : null;
+  const range = formatValidRange(validRange);
+  if (range && !detail.includes(range)) detail = `${detail} (valid range: ${range})`;
+  return new ApiError(status, detail, field, validRange);
 }
 
 export interface RequestOptions {
@@ -94,14 +145,13 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
       const contentType = response.headers.get("content-type") ?? "";
       try {
         if (contentType.includes("application/json")) {
-          const payload = (await response.json()) as { detail?: unknown };
-          if (typeof payload.detail === "string") detail = payload.detail;
-          else if (payload.detail !== undefined) detail = JSON.stringify(payload.detail);
+          throw errorFromJsonBody(response.status, detail, await response.json());
         } else {
           const text = await response.text();
           if (text) detail = text.slice(0, 500);
         }
-      } catch {
+      } catch (error) {
+        if (error instanceof ApiError) throw error;
         // Keep the status text when the body cannot be parsed.
       }
       throw new ApiError(response.status, detail);
@@ -131,6 +181,8 @@ export interface RunEventHandlers {
   onEvent?: (event: TimelineEvent) => void;
   onStatus?: (status: StreamStatus) => void;
   onMalformed?: (raw: string) => void;
+  /** The run was cancelled; carries the final snapshot when the server sent one. */
+  onCancelled?: (snapshot: RunSnapshot | null) => void;
 }
 
 function parsePayload<T>(raw: string, onMalformed?: (raw: string) => void): T | null {
@@ -167,6 +219,12 @@ export function subscribeRunEvents(
   source.addEventListener("status", (event) => {
     const snapshot = parsePayload<RunSnapshot>((event as MessageEvent<string>).data, handlers.onMalformed);
     if (snapshot) handlers.onSnapshot?.(snapshot);
+  });
+
+  source.addEventListener("cancelled", (event) => {
+    const raw = (event as MessageEvent<string>).data;
+    const snapshot = raw ? parsePayload<RunSnapshot>(raw, handlers.onMalformed) : null;
+    handlers.onCancelled?.(snapshot);
   });
 
   source.addEventListener("done", (event) => {
@@ -323,6 +381,19 @@ export function normaliseHealth(raw: unknown): HealthResponse {
   };
 }
 
+export function memoryQuery(params: MemorySearchParams): string {
+  const query = new URLSearchParams();
+  if (params.q) query.set("q", params.q);
+  if (params.project_id) query.set("project_id", params.project_id);
+  if (params.category) query.set("category", params.category);
+  if (params.scoped) query.set("scoped", "true");
+  if (typeof params.limit === "number" && params.limit >= 1) {
+    query.set("limit", String(Math.floor(params.limit)));
+  }
+  const text = query.toString();
+  return text ? `?${text}` : "";
+}
+
 function parseJsonLines(text: string): TimelineEvent[] {
   const events: TimelineEvent[] = [];
   for (const line of text.split(/\r?\n/)) {
@@ -377,6 +448,31 @@ export interface WarpTraceClient {
     signal?: AbortSignal,
   ): Promise<PickPathResponse>;
   subscribeRunEvents(runId: string, handlers: RunEventHandlers): () => void;
+  approvePlan(
+    runId: string,
+    decision: PlanApprovalPayload,
+    signal?: AbortSignal,
+  ): Promise<RunSnapshot>;
+  cancelRun(runId: string, signal?: AbortSignal): Promise<RunSnapshot>;
+  searchMemory(params?: MemorySearchParams, signal?: AbortSignal): Promise<MemorySearchResponse>;
+  createMemory(payload: MemoryCreatePayload, signal?: AbortSignal): Promise<MemoryEntry>;
+  updateMemory(
+    entryId: string,
+    changes: MemoryUpdatePayload,
+    signal?: AbortSignal,
+  ): Promise<MemoryEntry>;
+  deleteMemory(entryId: string, signal?: AbortSignal): Promise<{ id: string; deleted: boolean }>;
+  listProjects(signal?: AbortSignal): Promise<MemoryProjectsResponse>;
+  selectProject(
+    projectId: string | null,
+    signal?: AbortSignal,
+  ): Promise<{ active_project: string | null }>;
+  getRunMemory(runId: string, signal?: AbortSignal): Promise<RunMemoryRecord>;
+  getSettings(signal?: AbortSignal): Promise<RunSettingsResponse>;
+  updateSettings(
+    changes: Partial<RunSettings>,
+    signal?: AbortSignal,
+  ): Promise<RunSettingsResponse>;
   artifactUrl(runId: string, artifactPath: string): string;
   reportMarkdownUrl(runId: string): string;
   reportJsonUrl(runId: string): string;
@@ -502,6 +598,46 @@ export const liveClient: WarpTraceClient = {
       timeoutMs: 125_000,
     }),
   subscribeRunEvents,
+  approvePlan: (runId, decision, signal) =>
+    request<RunSnapshot>(`/api/runs/${encodeRunId(runId)}/plan-approval`, {
+      method: "POST",
+      body: decision,
+      signal,
+      timeoutMs: 30_000,
+    }),
+  cancelRun: (runId, signal) =>
+    request<RunSnapshot>(`/api/runs/${encodeRunId(runId)}/cancel`, {
+      method: "POST",
+      signal,
+      timeoutMs: 30_000,
+    }),
+  searchMemory: (params = {}, signal) =>
+    request<MemorySearchResponse>(`/api/memory${memoryQuery(params)}`, { signal }),
+  createMemory: (payload, signal) =>
+    request<MemoryEntry>("/api/memory", { method: "POST", body: payload, signal }),
+  updateMemory: (entryId, changes, signal) =>
+    request<MemoryEntry>(`/api/memory/${encodeURIComponent(entryId)}`, {
+      method: "PATCH",
+      body: changes,
+      signal,
+    }),
+  deleteMemory: (entryId, signal) =>
+    request<{ id: string; deleted: boolean }>(`/api/memory/${encodeURIComponent(entryId)}`, {
+      method: "DELETE",
+      signal,
+    }),
+  listProjects: (signal) => request<MemoryProjectsResponse>("/api/memory/projects", { signal }),
+  selectProject: (projectId, signal) =>
+    request<{ active_project: string | null }>("/api/memory/projects/select", {
+      method: "POST",
+      body: { project_id: projectId },
+      signal,
+    }),
+  getRunMemory: (runId, signal) =>
+    request<RunMemoryRecord>(`/api/runs/${encodeRunId(runId)}/memory`, { signal }),
+  getSettings: (signal) => request<RunSettingsResponse>("/api/settings", { signal }),
+  updateSettings: (changes, signal) =>
+    request<RunSettingsResponse>("/api/settings", { method: "PUT", body: changes, signal }),
   artifactUrl,
   reportMarkdownUrl,
   reportJsonUrl,

@@ -1,0 +1,8 @@
+# Training configuration
+batch_size: 512
+learning_rate: 0.0003
+num_workers: 0
+hidden_dim: 256
+pin_memory: false
+precision: fp32
+max_steps: 40

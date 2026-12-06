@@ -30,6 +30,12 @@ class RunService:
     def approve(self, run_id: str, decision: dict[str, Any]) -> dict[str, Any]:
         return self.manager.approve(run_id, decision).snapshot()
 
+    def approve_plan(self, run_id: str, decision: dict[str, Any]) -> dict[str, Any]:
+        return self.manager.approve_plan(run_id, decision).snapshot()
+
+    def cancel(self, run_id: str) -> dict[str, Any]:
+        return self.manager.cancel(run_id).snapshot()
+
     def get_chat(self, run_id: str) -> list[dict[str, Any]]:
         return self.manager.get_chat(run_id)
 
@@ -180,6 +186,51 @@ class RunService:
     def history(self) -> dict[str, Any]:
         rows = self.manager.list_runs(limit=None)
         return {"runs": rows, "total": len(rows)}
+
+    def memory_record(self, run_id: str, store: Any = None) -> dict[str, Any]:
+        """Retrieved memory ids, the influence record and newly written ids for a run.
+
+        Live sessions answer from their context; finished runs from the
+        persisted session record, falling back to the stored influence rows.
+        """
+        keys = (
+            "active_project",
+            "memory_influence",
+            "memory_retrieved_ids",
+            "memory_written_ids",
+            "memory_included_ids",
+        )
+        session = self.active_session(run_id)
+        if session is not None:
+            snapshot = session.context.memory_snapshot()
+            return {"run_id": run_id, **{key: snapshot.get(key) for key in keys}}
+
+        persisted = self.manager._persisted_session(run_id)
+        if persisted and any(key in persisted for key in keys):
+            return {
+                "run_id": run_id,
+                "active_project": persisted.get("active_project"),
+                "memory_influence": persisted.get("memory_influence"),
+                "memory_retrieved_ids": persisted.get("memory_retrieved_ids") or [],
+                "memory_written_ids": persisted.get("memory_written_ids") or [],
+                "memory_included_ids": persisted.get("memory_included_ids") or [],
+            }
+
+        rows: list[dict[str, Any]] = []
+        if store is not None:
+            from app.memory.influence import load_influence
+
+            rows = load_influence(store, run_id)
+        if not rows and not persisted and self.manager.describe(run_id) is None:
+            raise RunNotFound(run_id)
+        return {
+            "run_id": run_id,
+            "active_project": None,
+            "memory_influence": {"run_id": run_id, "entries": rows} if rows else None,
+            "memory_retrieved_ids": [row["memory_id"] for row in rows],
+            "memory_written_ids": [],
+            "memory_included_ids": [],
+        }
 
     def active_session(self, run_id: str) -> RunSession | None:
         if not self.manager.is_active(run_id):

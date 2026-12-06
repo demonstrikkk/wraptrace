@@ -16,6 +16,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { isVerification } from "../report/VerificationGates";
 import { ApprovalDecisionNotice, ApprovalRequestCard } from "../report/ApprovalRequestCard";
+import { PlanView } from "../investigation/adaptive/PlanView";
+import { applyRunSnapshot } from "../../data/RunStore";
+import { usePrefersReducedMotion } from "../../hooks/usePrefersReducedMotion";
 import { ChatComposer } from "./ChatComposer";
 import { ChatMessages } from "./ChatMessages";
 import type { ArtifactCollection } from "../../genui/artifacts";
@@ -578,7 +581,17 @@ export function ChatConversation({
 
   const report = snapshot?.final_report ?? null;
   const verification = report && isVerification(report.verification) ? report.verification : null;
-  const approvalRequest = snapshot?.approval_request ?? null;
+  const rawApprovalRequest = snapshot?.approval_request ?? null;
+  // Plan approval interrupts are handled by PlanView; a missing `kind` is a
+  // patch approval (backward compatibility).
+  const isPlanApproval = rawApprovalRequest?.kind === "plan_approval";
+  const approvalRequest = isPlanApproval ? null : rawApprovalRequest;
+  const reducedMotion = usePrefersReducedMotion();
+  const terminalWithoutReport =
+    snapshot?.status === "failed" ||
+    snapshot?.status === "cancelled" ||
+    snapshot?.status === "canceled" ||
+    snapshot?.status === "budget_exhausted";
 
   const elapsed = useMemo(() => {
     if (!snapshot?.created_at || !snapshot.finished_at) return null;
@@ -674,7 +687,28 @@ export function ChatConversation({
                 </div>
               ) : null}
 
-              {approvalRequest ? (
+              {snapshot.status === "cancelled" || snapshot.status === "canceled" ? (
+                <div className="mt-3">
+                  <Callout tone="info" title="Run cancelled">
+                    The run was cancelled before completion.
+                  </Callout>
+                </div>
+              ) : snapshot.status === "budget_exhausted" ? (
+                <div className="mt-3">
+                  <Callout tone="warning" title="Budget exhausted">
+                    The run stopped because it reached a configured budget limit.
+                  </Callout>
+                </div>
+              ) : null}
+
+              {isPlanApproval ? (
+                <div className="mt-3 rounded-sm border border-brass-500/30 bg-graphite-925 p-3">
+                  <PlanView
+                    snapshot={snapshot}
+                    onApproved={(next) => applyRunSnapshot(runId, next)}
+                  />
+                </div>
+              ) : approvalRequest ? (
                 <div className="mt-3">
                   <ApprovalRequestCard
                     runId={runId}
@@ -700,10 +734,14 @@ export function ChatConversation({
                     The backend marked this run complete but did not return a final report.
                   </Callout>
                 </div>
-              ) : snapshot.status === "failed" ? null : (
+              ) : terminalWithoutReport ? null : (
                 <div className="mt-3 flex items-center gap-2 text-[11px] text-ivory-600">
-                  <Loader2 className="h-3.5 w-3.5 animate-spin text-brass-300" />
-                  {snapshot.status === "awaiting_approval"
+                  <Loader2
+                    className={cn("h-3.5 w-3.5 text-brass-300", !reducedMotion && "animate-spin")}
+                  />
+                  {isPlanApproval
+                    ? "The investigation is waiting for plan approval."
+                    : snapshot.status === "awaiting_approval"
                     ? "The investigation is paused at the approval gate."
                     : "The backend is still executing this investigation."}
                   {elapsed !== null ? <span>Elapsed {formatDuration(elapsed)}.</span> : null}

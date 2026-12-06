@@ -81,7 +81,12 @@ def _transition(
             expected=expected,
             details=details,
         )
-    except PatchLifecycleError:
+    except PatchLifecycleError as exc:
+        ctx.emit(
+            "verify",
+            f"patch lifecycle transition failed: {exc}",
+            lifecycle_error=True,
+        )
         return None
     return str(record["state"])
 
@@ -292,16 +297,94 @@ def verify(state: WarpTraceState, runtime: Runtime[RunContext]) -> dict[str, Any
     except Exception:  # noqa: BLE001 - artifact emission must never fail the node
         log.exception("failed to emit complete verification_summary artifact")
 
+    hypotheses = _resolve_hypotheses(ctx, state, result, attempt)
+
+    lifecycle_errors: list[dict[str, Any]] = []
+    if lifecycle_state is None:
+        lifecycle_errors.append(
+            {
+                "node": "verify",
+                "error": f"patch lifecycle could not record verification {result.status}",
+            }
+        )
+
     return {
         "verification_result": {**result.model_dump(), "artifact_path": artifact},
+        **({"errors": lifecycle_errors} if lifecycle_errors else {}),
         "patch_lifecycle_state": lifecycle_state,
         "patched_nsight": patched_nsight,
         "patched_profile_id": patched_profile_id,
         "profile_comparison": comparison,
         "run_status": result.status.lower(),
         "current_node": "verify",
+        **({"hypotheses": hypotheses} if hypotheses is not None else {}),
         **evidence_snapshot(ctx),
     }
+
+
+def _hypothesis_conditions(state: WarpTraceState, result: Any) -> dict[str, Any]:
+    """GPU, configuration and seed facts available when the verdict was reached."""
+    conditions: dict[str, Any] = {"verdict": result.status}
+    gpu = state.get("gpu_observations") or []
+    if gpu:
+        first = gpu[0] if isinstance(gpu[0], dict) else {}
+        detail = first.get("detail") if isinstance(first.get("detail"), dict) else first
+        for key in ("gpu", "gpu_name", "driver_version", "cuda_version"):
+            if isinstance(detail, dict) and detail.get(key) is not None:
+                conditions[key] = detail[key]
+    if state.get("training_command"):
+        conditions["training_command"] = state.get("training_command")
+    if state.get("existing_script_paths"):
+        conditions["scripts"] = list(state.get("existing_script_paths") or [])
+    if getattr(result, "seeds", None):
+        conditions["seeds"] = list(result.seeds)
+        conditions["seed_verdicts"] = list(result.seed_verdicts or [])
+    if getattr(result, "failure_category", None):
+        conditions["failure_category"] = result.failure_category
+    return conditions
+
+
+def _resolve_hypotheses(
+    ctx: RunContext, state: WarpTraceState, result: Any, attempt: int
+) -> list[dict[str, Any]] | None:
+    """Resolve proposed hypotheses from the verdict once it is final for this run.
+
+    A REJECT that will be retried does not falsify the diagnosis yet, so it is
+    left proposed until the last attempt.
+    """
+    ledger = getattr(ctx, "hypothesis_ledger", None)
+    if ledger is None:
+        return None
+    status = str(result.status)
+    if status == "REJECT":
+        category = str(getattr(result, "failure_category", None) or "UNKNOWN")
+        if category in _REPAIRABLE and attempt < ctx.settings.max_repair_attempts:
+            return None
+        # A gate that could not measure anything is not evidence that the
+        # hypothesis is wrong: keep the outcome unresolved so the learning loop
+        # never stores a "failed approach" that was never actually measured.
+        unmeasured = any(
+            not getattr(gate, "passed", True)
+            and any(
+                marker in str(getattr(gate, "detail", "") or "").lower()
+                for marker in ("unavailable", "missing", "cannot be established")
+            )
+            for gate in getattr(result, "gates", None) or []
+        )
+        verdict = "INCONCLUSIVE" if unmeasured else "FAIL"
+    elif status in {"PASS", "INCONCLUSIVE"}:
+        verdict = status
+    else:
+        return None
+    try:
+        count = ledger.resolve_all(verdict, conditions=_hypothesis_conditions(state, result))
+    except Exception:  # noqa: BLE001 - bookkeeping must not break verification
+        log.exception("failed to resolve hypotheses for run %s", ctx.run_id)
+        return None
+    if count:
+        ctx.emit("verify", f"{count} hypothesis(es) resolved by verdict {verdict}", kind="hypothesis",
+                 hypotheses=ledger.as_list())
+    return ledger.as_list()
 
 
 def retry_router(state: WarpTraceState, runtime: Runtime[RunContext]) -> str:

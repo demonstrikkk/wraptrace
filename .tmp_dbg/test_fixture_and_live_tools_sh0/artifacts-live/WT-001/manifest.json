@@ -1,0 +1,126 @@
+{
+  "run_id": "WT-001",
+  "created_at": "2026-12-06T12:46:19+00:00",
+  "modes": {
+    "run_mode": "mixed",
+    "sie": "fixture",
+    "llm": "fixture",
+    "tools": "live"
+  },
+  "runtime": {
+    "python": "3.12.5",
+    "platform": "Windows-11-10.0.26300-SP0",
+    "executable": "C:\\Users\\asus\\Downloads\\wraptrace\\venv\\Scripts\\python.exe",
+    "code_commit": "8b3b899faef33e135502047066e69be4e9745f1b"
+  },
+  "paths": {
+    "repository": "C:\\Users\\asus\\Downloads\\wraptrace\\.tmp_dbg\\test_fixture_and_live_tools_sh0\\repo-live",
+    "artifacts": "C:\\Users\\asus\\Downloads\\wraptrace\\.tmp_dbg\\test_fixture_and_live_tools_sh0\\artifacts-live",
+    "fixtures": "C:\\Users\\asus\\Downloads\\wraptrace\\fixtures"
+  },
+  "config": {
+    "models": {
+      "classifier": "fastino/GLiNER2.5-Decide",
+      "extractor": "gliner2-large-v1",
+      "embedding": "Qwen/Qwen3-Embedding-4B",
+      "reranker": "Qwen/Qwen3-Reranker-4B",
+      "redactor": "pii-redact",
+      "frontier": "claude-sonnet-4-5",
+      "frontier_provider": "anthropic",
+      "frontier_max_tokens": 16384
+    },
+    "budgets": {
+      "max_repair_attempts": 2,
+      "max_investigation_tool_steps": 8,
+      "max_debate_rounds": 2,
+      "max_specialist_calls": 9,
+      "max_forged_tools": 2,
+      "max_tool_attempts": 2,
+      "max_experiments": 3,
+      "max_benchmark_steps": 20,
+      "max_mcp_calls": 20,
+      "max_generated_tool_calls": 20,
+      "toolforge_timeout_s": 5.0,
+      "toolforge_max_expression_depth": 8
+    },
+    "verification": {
+      "performance_noise_sigma": 2.0,
+      "performance_min_improvement": 0.05,
+      "performance_repeats": 3,
+      "quality_regression_tolerance": 0.02,
+      "correctness_tolerance": 1e-05,
+      "verifier_timeout_s": 180.0
+    },
+    "mcp": {
+      "server": null,
+      "agents": [
+        "code_specialist"
+      ],
+      "tools": [
+        "read_repository_file",
+        "list_repository_files",
+        "repository_summary"
+      ],
+      "timeout_s": 30.0
+    },
+    "incident": {
+      "text_sha256": "2ed4b5325151b944c848a35d4e5bd4aaee6a11b51f7f212e4c99bbc87c5299b3",
+      "base_sha": "f80a59b25a85a5f2a81ec190207b71cf7fff3e5b",
+      "target_sha": "8b3b899faef33e135502047066e69be4e9745f1b",
+      "training_command": "python train.py --config configs/train.yaml",
+      "existing_script_paths": [
+        "train.py",
+        "configs/train.yaml"
+      ]
+    }
+  },
+  "config_sha256": "d6a5d0ca267fe1e7a34b7cc27c9ce78d93f7f96db31698462b7feabc57a2ede8",
+  "graph_nodes": [
+    "analyze_logs",
+    "apply_patch",
+    "approval_gate",
+    "classify_incident",
+    "extract_incident",
+    "final_report",
+    "gpu_diagnostics",
+    "human_review",
+    "intake",
+    "investigation_debate:aggregate_opinions",
+    "investigation_debate:code_specialist",
+    "investigation_debate:consensus_round",
+    "investigation_debate:cross_agent_critique",
+    "investigation_debate:debate_entry",
+    "investigation_debate:debate_exit",
+    "investigation_debate:gpu_specialist",
+    "investigation_debate:increment_round",
+    "investigation_debate:ml_specialist",
+    "investigation_debate:run_experiment",
+    "investigation_debate:specialist_response",
+    "investigation_debate:toolforge:tool_builder",
+    "investigation_debate:toolforge:tool_evidence",
+    "investigation_debate:toolforge:tool_execute",
+    "investigation_debate:toolforge:tool_proposal",
+    "investigation_debate:toolforge:tool_register",
+    "investigation_debate:toolforge:tool_sandbox",
+    "investigation_debate:toolforge:tool_validator",
+    "patch_proposal",
+    "preprocess_logs",
+    "promote_patch",
+    "recommend",
+    "reproduce_incident",
+    "retrieve_history",
+    "retry_prepare",
+    "route_incident",
+    "source_inspection",
+    "training_diagnostics",
+    "verify"
+  ],
+  "verification": {
+    "seed_count": 3,
+    "seeds": [
+      7,
+      8,
+      9
+    ]
+  }
+}

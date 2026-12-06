@@ -45,7 +45,12 @@ def _transition(
 ) -> str | None:
     try:
         record = _store(ctx).transition(ctx.run_id, state, expected=expected, details=details)
-    except PatchLifecycleError:
+    except PatchLifecycleError as exc:
+        ctx.emit(
+            "apply_patch",
+            f"patch lifecycle transition failed: {exc}",
+            lifecycle_error=True,
+        )
         return None
     return str(record["state"])
 
@@ -191,6 +196,15 @@ def apply_patch(state: WarpTraceState, runtime: Runtime[RunContext]) -> dict[str
             "patch_validation": validation,
         },
     )
+    if lifecycle_state is None:
+        # The copy exists but the lifecycle could not record it. Reporting this as
+        # an applied patch would let an untracked patch reach verification.
+        return _reject(
+            ctx,
+            worktree=worktree,
+            validation=validation,
+            message="patch lifecycle could not record the applied copy",
+        )
     ctx.emit(
         "apply_patch",
         f"patch applied in isolated copy {worktree.name} ({validation['mode']})",

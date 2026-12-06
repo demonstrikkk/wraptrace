@@ -83,6 +83,9 @@ class Settings(BaseSettings):
     # Optional override for the historical run corpus. The default keeps the
     # checked-in fixture corpus, so a clone is usable without extra setup.
     historical_log_dir: Path | None = None
+    # Local memory store (SQLite + FTS5). Derived from artifact_root by default
+    # so a test run never touches the long-lived memory database.
+    memory_db_path: Path | None = None
 
     # --- HTTP surface ----------------------------------------------------
     # The Vite dev server proxies /api by default. These origins make direct
@@ -129,6 +132,29 @@ class Settings(BaseSettings):
     correctness_tolerance: float = 1e-5
     verifier_timeout_s: float = 180.0
     approval_required: bool = True
+    plan_approval_required: bool = True
+    """Pause complex runs at ``plan_gate`` (and at ``replan`` for changed steps)
+    until a human approves or edits the plan. Simple runs never pause."""
+
+    # --- Adaptive intelligence: verification and subprocess safety ----------
+    verification_seed_count: int = Field(default=3, ge=1, le=50)
+    subprocess_timeout_s: float = Field(default=180.0, ge=1.0, le=3600.0)
+    subprocess_max_output_bytes: int = Field(default=200_000, ge=1_000, le=50_000_000)
+    parallel_cap: int = Field(default=3, ge=1, le=32)
+    memory_search_max_results: int = Field(default=20, ge=1, le=500)
+    # Context_Builder token budget for the repo/memory block added to prompts.
+    context_token_limit: int = Field(default=2_000, ge=64, le=200_000)
+
+    # --- Adaptive intelligence: per-run budget limits -----------------------
+    budget_llm_calls: int = Field(default=200, ge=1)
+    budget_estimated_tokens: int = Field(default=2_000_000, ge=1)
+    budget_tool_calls: int = Field(default=500, ge=1)
+    budget_elapsed_s: int = Field(default=1800, ge=1)
+    budget_sub_agents: int = Field(default=20, ge=1)
+
+    # Minimum number of valid specialist opinions needed before the debate may
+    # aggregate them into a conclusion.
+    debate_quorum: int = Field(default=2, ge=1, le=3)
 
     @field_validator("repository_root", "artifact_root", "fixture_root", "db_path", mode="after")
     @classmethod
@@ -139,6 +165,7 @@ class Settings(BaseSettings):
         "history_index_path",
         "historical_log_dir",
         "profile_db_path",
+        "memory_db_path",
         mode="after",
     )
     @classmethod
@@ -158,6 +185,8 @@ class Settings(BaseSettings):
             self.history_index_path = self.artifact_root / "history" / "incidents.sqlite3"
         if self.profile_db_path is None:
             self.profile_db_path = self.artifact_root / "profiles.sqlite3"
+        if self.memory_db_path is None:
+            self.memory_db_path = self.artifact_root / "memory" / "memory.sqlite3"
         return self
 
     @property
@@ -192,6 +221,12 @@ class Settings(BaseSettings):
         return self.profile_db_path
 
     @property
+    def memory_db(self) -> Path:
+        """The resolved memory store database path."""
+        assert self.memory_db_path is not None
+        return self.memory_db_path
+
+    @property
     def profile_db(self) -> Path:
         """The resolved SQLite database path for profiling & run comparisons."""
         return self.profile_db_file
@@ -203,6 +238,46 @@ class Settings(BaseSettings):
             self.history_index_path.parent.mkdir(parents=True, exist_ok=True)
         if self.profile_db_path is not None:
             self.profile_db_path.parent.mkdir(parents=True, exist_ok=True)
+
+
+class SettingRejected(ValueError):
+    """A settings update was rejected; ``valid_range`` says what would be accepted."""
+
+    def __init__(self, name: str, value: object, valid_range: dict[str, object]):
+        self.name = name
+        self.value = value
+        self.valid_range = valid_range
+        super().__init__(f"{name}={value!r} is outside the valid range {valid_range}")
+
+
+def setting_range(name: str) -> dict[str, object]:
+    """Return the declared numeric bounds (``ge``/``le``/``gt``/``lt``) for a field."""
+    field = Settings.model_fields.get(name)
+    if field is None:
+        raise KeyError(name)
+    bounds: dict[str, object] = {}
+    for item in field.metadata:
+        for key in ("ge", "le", "gt", "lt"):
+            if hasattr(item, key):
+                bounds[key] = getattr(item, key)
+    return bounds
+
+
+def apply_setting_update(current: Settings, name: str, value: object) -> Settings:
+    """Return a copy of ``current`` with one field changed.
+
+    A rejected value raises ``SettingRejected`` and leaves ``current`` untouched,
+    so the previous value is retained by construction.
+    """
+    from pydantic import ValidationError
+
+    if name not in Settings.model_fields:
+        raise SettingRejected(name, value, {})
+    updated = {**current.model_dump(), name: value}
+    try:
+        return Settings.model_validate(updated)
+    except ValidationError as exc:
+        raise SettingRejected(name, value, setting_range(name)) from exc
 
 
 @lru_cache(maxsize=1)

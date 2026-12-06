@@ -1,0 +1,11 @@
+--- a/configs/train.yaml
++++ b/configs/train.yaml
+@@ -1,7 +1,7 @@
+ # Training configuration
+ batch_size: 512
+ learning_rate: 0.0003
+-num_workers: 0
++num_workers: 4
+ hidden_dim: 256
+ pin_memory: false
+ precision: fp32

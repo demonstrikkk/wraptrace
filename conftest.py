@@ -35,6 +35,7 @@ def settings_factory(tmp_path: Path):
             artifact_root=tmp_path / "artifacts",
             fixture_root=tmp_path / "fixtures",
             db_path=tmp_path / "artifacts" / "test.sqlite3",
+            plan_approval_required=False,
         )
         base.update(overrides)
         return Settings(**base)

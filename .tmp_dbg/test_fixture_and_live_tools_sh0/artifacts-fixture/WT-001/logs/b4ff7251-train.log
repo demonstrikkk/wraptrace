@@ -1,0 +1,17 @@
+2026-11-28T10:00:01Z INFO starting training run id=WT-001 config=configs/train.yaml
+2026-11-28T10:00:01Z INFO resolved config batch_size=512 num_workers=0 hidden_dim=256 precision=fp32
+2026-11-28T10:00:02Z INFO dataloader workers ready
+2026-11-28T10:00:02Z WARN dataloader worker count is 0; batch preparation is serialised
+2026-11-28T10:00:03Z INFO step 1 loss=2.56138 grad_norm=1.05906 step_ms=198.8 loader_wait_ms=176.0
+2026-11-28T10:00:03Z WARN dataloader wait 176.0 ms exceeded compute time 22.9 ms
+2026-11-28T10:00:04Z INFO step 2 loss=2.51825 grad_norm=1.02975 step_ms=197.4 loader_wait_ms=175.2
+2026-11-28T10:00:04Z WARN dataloader wait 175.2 ms exceeded compute time 22.9 ms
+2026-11-28T10:00:05Z INFO step 3 loss=2.47541 grad_norm=0.99846 step_ms=196.9 loader_wait_ms=174.8
+2026-11-28T10:00:05Z WARN dataloader wait 174.8 ms exceeded compute time 22.9 ms
+2026-11-28T10:00:06Z INFO step 4 loss=2.44067 grad_norm=0.99062 step_ms=195.7 loader_wait_ms=173.9
+2026-11-28T10:00:06Z WARN dataloader wait 173.9 ms exceeded compute time 22.9 ms
+2026-11-28T10:00:07Z INFO step 5 loss=2.40621 grad_norm=0.98211 step_ms=194.2 loader_wait_ms=172.1
+2026-11-28T10:00:07Z WARN dataloader wait 172.1 ms exceeded compute time 22.9 ms
+2026-11-28T10:00:08Z INFO throughput summary samples_per_second=2574.82 median_step_ms=198.849
+2026-11-28T10:00:08Z WARN throughput below baseline samples_per_second=2574.82 expected=5532.21
+2026-11-28T10:00:08Z INFO run finished exit_code=0

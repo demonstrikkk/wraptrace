@@ -1,0 +1,32 @@
+{
+  "status": "promoted",
+  "repo_root": "C:\\Users\\asus\\Downloads\\wraptrace\\.tmp_dbg\\test_fixture_and_live_tools_sh0\\repo-fixture",
+  "files": [
+    "configs/train.yaml"
+  ],
+  "mode": "exact",
+  "validation": {
+    "attempts": [
+      {
+        "mode": "check",
+        "returncode": 0,
+        "stderr": ""
+      },
+      {
+        "mode": "apply",
+        "returncode": 0,
+        "stderr": ""
+      }
+    ],
+    "repair_attempt": 0,
+    "files": [
+      "configs/train.yaml"
+    ],
+    "status": "applied",
+    "mode": "exact"
+  },
+  "backup_manifest": "C:\\Users\\asus\\Downloads\\wraptrace\\.tmp_dbg\\test_fixture_and_live_tools_sh0\\artifacts-fixture\\WT-001\\promotion_backup.json",
+  "file_sha256": {
+    "configs/train.yaml": "816f8ca91aaf321dca9edef99c18832888a160c41887a6b0dc2d92b75c689cdd"
+  }
+}

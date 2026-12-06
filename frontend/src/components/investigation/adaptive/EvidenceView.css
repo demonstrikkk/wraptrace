@@ -1,0 +1,26 @@
+.ev-item {
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.ev-panel {
+  animation: ev-panel-in 160ms ease-out;
+}
+
+@keyframes ev-panel-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ev-item,
+  .ev-panel {
+    animation: none !important;
+    transition: none !important;
+  }
+}

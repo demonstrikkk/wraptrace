@@ -19,7 +19,13 @@ from app.logs.intelligence import enrich_historical_intelligence
 from app.models.errors import BudgetExhausted
 from app.models.schemas import ConsensusPlan, ToolProposal
 from app.nodes.common import call_tool, record_tool_result
-from app.nodes.debate.aggregate import SUPPORT_THRESHOLD, build_support_table, latest_opinions
+from app.nodes.debate.aggregate import (
+    SUPPORT_THRESHOLD,
+    build_support_table,
+    latest_opinions,
+    quorum_shortfall,
+    valid_opinion_count,
+)
 from app.nodes.debate.parsing import OutputParseError, content_text, parse_model
 from app.nodes.debate.turns import ConsensusTurn
 from app.observability import utcnow
@@ -134,6 +140,27 @@ def after_aggregate(state: WarpTraceState, runtime: Runtime[RunContext]) -> str:
 def consensus_round(state: WarpTraceState, runtime: Runtime[RunContext]) -> dict[str, Any]:
     ctx = runtime.context
     opinions = state.get("opinions", [])
+
+    required = int(getattr(ctx.settings, "debate_quorum", 1))
+    shortfall = quorum_shortfall(opinions, required)
+    if shortfall:
+        valid = valid_opinion_count(opinions)
+        message = (
+            f"debate quorum not met: {valid} valid specialist opinion(s), {required} required "
+            f"(short by {shortfall}); no conclusion was drawn"
+        )
+        ctx.emit("consensus_round", message, quorum_required=required, quorum_valid=valid)
+        return {
+            "consensus_status": "UNRESOLVED",
+            "consensus_plan": ConsensusPlan(
+                status="UNRESOLVED",
+                next_action="HUMAN_REVIEW",
+                rationale=message,
+            ).model_dump(),
+            "errors": [{"node": "consensus_round", "error": message}],
+            "current_node": "consensus_round",
+        }
+
     support_table = build_support_table(opinions, ctx)
     observations = ctx.ledger.all()
 
@@ -470,7 +497,24 @@ def debate_exit(state: WarpTraceState, runtime: Runtime[RunContext]) -> dict[str
         "debate_exit",
         f"debate closed: {plan.get('status', 'UNRESOLVED')} -> {plan.get('next_action', 'RECOMMEND')}",
     )
-    return {"current_node": "debate_exit"}
+    update: dict[str, Any] = {"current_node": "debate_exit"}
+    # Record the agreed root cause as a proposed hypothesis; verify resolves it.
+    diagnosis = str(plan.get("agreed_diagnosis") or "").strip()
+    ledger = getattr(ctx, "hypothesis_ledger", None)
+    if diagnosis and ledger is not None:
+        try:
+            ledger.propose(
+                diagnosis,
+                ctx.run_id,
+                evidence_refs=list(plan.get("supporting_evidence_ids") or []),
+                source=f"consensus:{plan.get('root_cause_hypothesis_id') or 'debate'}",
+            )
+            update["hypotheses"] = ledger.as_list()
+            ctx.emit("debate_exit", "root cause recorded as a proposed hypothesis", kind="hypothesis",
+                     hypotheses=update["hypotheses"])
+        except Exception:  # noqa: BLE001 - bookkeeping must not break the debate
+            log.exception("failed to record hypothesis for run %s", ctx.run_id)
+    return update
 
 
 __all__ = [

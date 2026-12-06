@@ -19,6 +19,7 @@ from typing import Any
 
 from app.models.errors import PolicyViolation
 from app.tools.policy import PathPolicy
+from app.verification.subprocess_safety import run_bounded, safe_subprocess_env
 
 _ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 _PASS = re.compile(r"\b(?:results?\s+are\s+)?(?:correct|passed|pass|success|verified)\b", re.I)
@@ -316,6 +317,13 @@ def _find_vcvars() -> str | None:
 _VCVARS_ENV_CACHE: dict[str, dict[str, str]] = {}
 
 
+def _merge_env(extra: dict[str, str]) -> dict[str, str]:
+    """Allowlisted base environment overlaid with ``extra`` (case-insensitive keys)."""
+    overridden = {key.upper() for key in extra}
+    base = {k: v for k, v in safe_subprocess_env(os.environ).items() if k.upper() not in overridden}
+    return {**base, **extra}
+
+
 def _vcvars_env() -> dict[str, str] | None:
     if sys.platform != "win32":
         return None
@@ -324,7 +332,7 @@ def _vcvars_env() -> dict[str, str] | None:
         return None
     cached = _VCVARS_ENV_CACHE.get(vcvars)
     if cached is not None:
-        return {**os.environ, **cached}
+        return _merge_env(cached)
     cmd_str = f'cmd.exe /d /s /c "call "{vcvars}" >nul 2>&1 && set"'
     try:
         completed = subprocess.run(
@@ -338,15 +346,18 @@ def _vcvars_env() -> dict[str, str] | None:
         return None
     if completed.returncode != 0:
         return None
+    # ``set`` prints the whole environment, secrets included. Keep only what the
+    # vcvars script added or changed; everything else comes from the allowlist.
+    original = {name.upper(): value for name, value in os.environ.items()}
     captured: dict[str, str] = {}
     for line in completed.stdout.splitlines():
         if "=" in line:
             key, _, val = line.partition("=")
-            if key:
+            if key and original.get(key.upper()) != val:
                 captured[key] = val
     if captured:
         _VCVARS_ENV_CACHE[vcvars] = captured
-        return {**os.environ, **captured}
+        return _merge_env(captured)
     return None
 
 
@@ -363,6 +374,8 @@ def compile_cuda(
     timeout_s: float = 120.0,
     arch: str | None = None,
     out_binary: Path | None = None,
+    cancellation: Any = None,
+    max_bytes: int = 200_000,
 ) -> dict[str, Any]:
     resolved_source = source.resolve()
     root = repo_root.resolve()
@@ -398,30 +411,35 @@ def compile_cuda(
         argv.append(f"-arch=sm_{target_arch}")
 
     vcvars = _find_vcvars() if sys.platform == "win32" else None
-    run_env = _vcvars_env() if vcvars else None
+    run_env = (_vcvars_env() if vcvars else None) or safe_subprocess_env(os.environ)
 
     started = time.monotonic()
-    try:
-        completed = subprocess.run(
-            argv,
-            cwd=str(root),
-            env=run_env,
-            capture_output=True,
-            text=True,
-            timeout=max(1.0, min(float(timeout_s), 900.0)),
-            check=False,
-        )
-    except subprocess.TimeoutExpired:
+    completed = run_bounded(
+        argv,
+        cwd=root,
+        env=run_env,
+        timeout_s=max(1.0, min(float(timeout_s), 900.0)),
+        max_bytes=max_bytes,
+        cancellation=cancellation,
+    )
+    if completed.timed_out:
         return {
             "status": "timeout",
             "reason": "nvcc exceeded the compilation time budget",
             "source": str(resolved_source),
             "measured": False,
         }
-    except OSError as exc:
+    if completed.cancelled:
+        return {
+            "status": "cancelled",
+            "reason": "the run was cancelled during compilation",
+            "source": str(resolved_source),
+            "measured": False,
+        }
+    if completed.error:
         return {
             "status": "unavailable",
-            "reason": f"nvcc could not be started: {exc}",
+            "reason": f"nvcc could not be started: {completed.error}",
             "source": str(resolved_source),
             "measured": False,
         }
@@ -441,6 +459,8 @@ def compile_cuda(
         "elapsed_s": elapsed,
         "stdout_tail": _tail(completed.stdout),
         "stderr_tail": _tail(completed.stderr),
+        "stdout_truncated": completed.stdout_truncated,
+        "stderr_truncated": completed.stderr_truncated,
         "measured": True,
     }
 
@@ -450,6 +470,8 @@ def run_cuda_binary(
     *,
     cwd: Path,
     timeout_s: float = 300.0,
+    cancellation: Any = None,
+    max_bytes: int = 200_000,
 ) -> dict[str, Any]:
     if not executable.is_file():
         return {
@@ -458,25 +480,29 @@ def run_cuda_binary(
             "measured": False,
         }
     started = time.monotonic()
-    try:
-        completed = subprocess.run(
-            [str(executable)],
-            cwd=str(cwd),
-            capture_output=True,
-            text=True,
-            timeout=max(1.0, min(float(timeout_s), 900.0)),
-            check=False,
-        )
-    except subprocess.TimeoutExpired:
+    completed = run_bounded(
+        [str(executable)],
+        cwd=cwd,
+        timeout_s=max(1.0, min(float(timeout_s), 900.0)),
+        max_bytes=max_bytes,
+        cancellation=cancellation,
+    )
+    if completed.timed_out:
         return {
             "status": "timeout",
             "reason": "the CUDA binary exceeded the execution time budget",
             "measured": False,
         }
-    except OSError as exc:
+    if completed.cancelled:
+        return {
+            "status": "cancelled",
+            "reason": "the run was cancelled during execution",
+            "measured": False,
+        }
+    if completed.error:
         return {
             "status": "unavailable",
-            "reason": f"the CUDA binary could not be started: {exc}",
+            "reason": f"the CUDA binary could not be started: {completed.error}",
             "measured": False,
         }
 
@@ -504,6 +530,8 @@ def compile_cuda_source(
     cwd: Path,
     extra_flags: tuple[str, ...] = ("-O2",),
     timeout_s: float = 120.0,
+    cancellation: Any = None,
+    max_bytes: int = 200_000,
 ) -> dict[str, Any]:
     del extra_flags
     repo_root = Path(cwd)
@@ -516,6 +544,8 @@ def compile_cuda_source(
         output_dir=Path(out_binary).parent,
         out_binary=Path(out_binary),
         timeout_s=timeout_s,
+        cancellation=cancellation,
+        max_bytes=max_bytes,
     )
     ok = result.get("status") == "ok"
     return {

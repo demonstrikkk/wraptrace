@@ -1,0 +1,59 @@
+{
+  "metrics": {
+    "counters": {
+      "llm_calls{role=code_specialist,turn=critique}": 1,
+      "llm_calls{role=code_specialist,turn=response}": 1,
+      "llm_calls{role=code_specialist,turn=specialist}": 1,
+      "llm_calls{role=gpu_specialist,turn=critique}": 1,
+      "llm_calls{role=gpu_specialist,turn=response}": 1,
+      "llm_calls{role=gpu_specialist,turn=specialist}": 1,
+      "llm_calls{role=ml_specialist,turn=critique}": 1,
+      "llm_calls{role=ml_specialist,turn=response}": 1,
+      "llm_calls{role=ml_specialist,turn=specialist}": 1,
+      "log_bursts": 2,
+      "log_files": 2,
+      "log_groups": 13,
+      "log_lines": 24,
+      "log_novel_groups": 6,
+      "react_tools_available{model=warptrace-fixture,role=code_specialist}": 3,
+      "react_tools_available{model=warptrace-fixture,role=gpu_specialist}": 6,
+      "react_tools_available{model=warptrace-fixture,role=ml_specialist}": 3
+    },
+    "values": {},
+    "elapsed_s": 3.235
+  },
+  "budgets": {
+    "limits": {
+      "specialist_calls": 9,
+      "debate_rounds": 2,
+      "forged_tools": 2,
+      "experiments": 3,
+      "mcp_calls": 20,
+      "generated_tool_calls": 20,
+      "llm_calls": 200,
+      "estimated_tokens": 2000000,
+      "tool_calls": 500,
+      "elapsed_s": 1800,
+      "sub_agents": 20
+    },
+    "used": {
+      "debate_rounds": 2,
+      "specialist_calls": 9,
+      "elapsed_s": 3,
+      "experiments": 1
+    },
+    "remaining": {
+      "specialist_calls": 0,
+      "debate_rounds": 0,
+      "forged_tools": 2,
+      "experiments": 2,
+      "mcp_calls": 20,
+      "generated_tool_calls": 20,
+      "llm_calls": 200,
+      "estimated_tokens": 2000000,
+      "tool_calls": 500,
+      "elapsed_s": 1797,
+      "sub_agents": 20
+    }
+  }
+}

@@ -1,0 +1,26 @@
+.agent-tree-node {
+  transition: border-color 150ms ease, background-color 150ms ease;
+}
+
+.agent-tree-chevron {
+  transition: transform 150ms ease;
+}
+
+.agent-tree-details[open] > summary .agent-tree-chevron {
+  transform: rotate(90deg);
+}
+
+.agent-tree-details > summary {
+  list-style: none;
+}
+
+.agent-tree-details > summary::-webkit-details-marker {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .agent-tree-node,
+  .agent-tree-chevron {
+    transition: none;
+  }
+}

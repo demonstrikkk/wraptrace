@@ -51,7 +51,12 @@ def _transition(
             expected=expected,
             details=details,
         )
-    except PatchLifecycleError:
+    except PatchLifecycleError as exc:
+        ctx.emit(
+            "approval_gate",
+            f"patch lifecycle transition failed: {exc}",
+            lifecycle_error=True,
+        )
         return None
     return str(record["state"])
 

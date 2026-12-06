@@ -83,6 +83,15 @@ def merge_opinions(
     return list(merged.values())
 
 
+def merge_unique(left: list[Any] | None, right: list[Any] | None) -> list[Any]:
+    """Order-preserving union (parallel specialists report overlapping IDs)."""
+    merged: list[Any] = []
+    for item in [*(left or []), *(right or [])]:
+        if item not in merged:
+            merged.append(item)
+    return merged
+
+
 class WarpTraceState(TypedDict, total=False):
     # --- identity --------------------------------------------------------
     run_id: str
@@ -102,6 +111,11 @@ class WarpTraceState(TypedDict, total=False):
     # --- N01 -------------------------------------------------------------
     input_validation: dict[str, Any]
     repo_metadata: dict[str, Any]
+    # Change_Map for code-related requests (None otherwise); read by the
+    # planner and the Context_Builder.
+    change_map: dict[str, Any] | None
+    # Memory entry IDs the Context_Builder actually put into a prompt.
+    context_included_memory_ids: Annotated[list[str], merge_unique]
 
     # --- N02–N05 ---------------------------------------------------------
     incident_text_sanitized: str
@@ -188,6 +202,18 @@ class WarpTraceState(TypedDict, total=False):
     retry_context: dict[str, Any] | None
     repair_attempt: int
     final_report: dict[str, Any] | None
+
+    # --- Adaptive planner / delegation / learning (all optional) ----------
+    plan: dict[str, Any] | None
+    plan_edits: list[Any]
+    plan_revisions: list[dict[str, Any]]
+    run_type: str | None
+    replan_reason: str | None
+    plan_approval_status: str | None
+    agents: list[dict[str, Any]]
+    agent_aggregate: dict[str, Any] | None
+    hypotheses: list[dict[str, Any]]
+    memory_written_ids: list[str]
 
     # --- cross-cutting ---------------------------------------------------
     evidence_refs: Annotated[list[dict[str, Any]], merge_by_id]

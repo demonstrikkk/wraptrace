@@ -34,6 +34,7 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.runtime import Runtime
 
 from app.graph.context import RunContext
+from app.graph.guard import add_guarded_node
 from app.graph.state import WarpTraceState
 from app.nodes.debate.aggregate import aggregate_opinions
 from app.nodes.debate.consensus import (
@@ -59,18 +60,18 @@ def after_increment(state: WarpTraceState, runtime: Runtime[RunContext]) -> Any:
 def build_debate_graph():
     graph = StateGraph(WarpTraceState, context_schema=RunContext)
 
-    graph.add_node("debate_entry", debate_entry)
-    graph.add_node("gpu_specialist", run_specialist)
-    graph.add_node("ml_specialist", run_specialist)
-    graph.add_node("code_specialist", run_specialist)
-    graph.add_node("aggregate_opinions", aggregate_opinions)
-    graph.add_node("increment_round", increment_round)
-    graph.add_node("cross_agent_critique", run_critique)
-    graph.add_node("specialist_response", run_response)
-    graph.add_node("consensus_round", consensus_round)
-    graph.add_node("run_experiment", run_experiment)
+    add_guarded_node(graph, "debate_entry", debate_entry)
+    add_guarded_node(graph, "gpu_specialist", run_specialist)
+    add_guarded_node(graph, "ml_specialist", run_specialist)
+    add_guarded_node(graph, "code_specialist", run_specialist)
+    add_guarded_node(graph, "aggregate_opinions", aggregate_opinions)
+    add_guarded_node(graph, "increment_round", increment_round)
+    add_guarded_node(graph, "cross_agent_critique", run_critique)
+    add_guarded_node(graph, "specialist_response", run_response)
+    add_guarded_node(graph, "consensus_round", consensus_round)
+    add_guarded_node(graph, "run_experiment", run_experiment)
     graph.add_node("toolforge", build_toolforge_graph())
-    graph.add_node("debate_exit", debate_exit)
+    add_guarded_node(graph, "debate_exit", debate_exit)
 
     graph.add_edge(START, "debate_entry")
     graph.add_conditional_edges(

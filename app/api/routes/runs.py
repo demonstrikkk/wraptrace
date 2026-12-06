@@ -12,7 +12,7 @@ from sse_starlette.sse import EventSourceResponse
 
 from app.api.deps import ProfileServiceDep, RunServiceDep, SettingsDep
 from app.api.manager import TERMINAL
-from app.api.schemas import ApprovalBody, ChatBody, IncidentBody
+from app.api.schemas import ApprovalBody, ChatBody, IncidentBody, PlanApprovalBody
 
 router = APIRouter(prefix="/api", tags=["runs"])
 
@@ -119,6 +119,8 @@ async def events(run_id: str, service: RunServiceDep) -> EventSourceResponse:
                 yield {"event": "status", "data": json.dumps(session.snapshot(), default=str)}
 
             if status in TERMINAL:
+                if status == "cancelled":
+                    yield {"event": "cancelled", "data": json.dumps(session.snapshot(), default=str)}
                 yield {"event": "done", "data": json.dumps(session.snapshot(), default=str)}
                 break
 
@@ -138,6 +140,27 @@ def approve(run_id: str, body: ApprovalBody, service: RunServiceDep) -> dict[str
             "comment": body.comment,
         },
     )
+
+
+@router.post("/investigations/{run_id}/plan-approval", status_code=202)
+@router.post("/runs/{run_id}/plan-approval", status_code=202)
+def approve_plan(run_id: str, body: PlanApprovalBody, service: RunServiceDep) -> dict[str, Any]:
+    return service.approve_plan(
+        run_id,
+        {
+            "approved": body.approved,
+            "approver": body.approver,
+            "comment": body.comment,
+            "edited_plan": body.edited_plan.model_dump() if body.edited_plan is not None else None,
+            "edits": list(body.edits),
+        },
+    )
+
+
+@router.post("/investigations/{run_id}/cancel", status_code=202)
+@router.post("/runs/{run_id}/cancel", status_code=202)
+def cancel(run_id: str, service: RunServiceDep) -> dict[str, Any]:
+    return service.cancel(run_id)
 
 
 @router.get("/investigations/{run_id}/chat")

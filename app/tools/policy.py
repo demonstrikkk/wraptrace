@@ -9,6 +9,7 @@ delegated to a prompt.
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 from pathlib import Path
 
 from app.models.errors import PolicyViolation
@@ -49,6 +50,23 @@ _ALLOWED_COMMAND = re.compile(
     r"|(?:nvcc(?:\.exe)?\s+)?[A-Za-z0-9_./\\-]+\.cu"
     r")(?:\s+[A-Za-z0-9_./\\=:,\"'-]+)*$"
 )
+
+
+def ensure_within_allowed_roots(path: Path | str, allowed_roots: Iterable[Path]) -> Path:
+    """Resolve ``path`` to a real absolute path and require it under an allowed root.
+
+    ``..`` segments and symlinks are resolved before the comparison, so neither
+    can escape the allowlist. An empty allowlist means the single-user local
+    default (unrestricted). Raises ``PolicyViolation`` naming the reason.
+    """
+    try:
+        resolved = Path(path).expanduser().resolve()
+    except (OSError, RuntimeError) as exc:
+        raise PolicyViolation(f"path cannot be resolved: {path} ({exc})") from exc
+    roots = [Path(root).expanduser().resolve() for root in allowed_roots]
+    if roots and not any(resolved == root or resolved.is_relative_to(root) for root in roots):
+        raise PolicyViolation(f"path is outside the configured repository allowlist: {resolved}")
+    return resolved
 
 
 class PathPolicy:

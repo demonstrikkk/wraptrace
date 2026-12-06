@@ -28,7 +28,12 @@ from app.models.llm_live import LiveLLMFactory
 from app.models.sie_fixture import FixtureSIE
 from app.models.sie_live import LiveSIE
 from app.observability import EventLog, build_manifest
-from app.tools.policy import PathPolicy
+from app.models.errors import PolicyViolation
+from app.memory.influence import build_influence_record
+from app.memory.projects import identify_active_project, valid_project_id
+from app.memory.store import open_or_none
+from app.evidence.hypothesis_ledger import HypothesisLedger
+from app.tools.policy import PathPolicy, ensure_within_allowed_roots
 from app.tools.registry import ToolDeps, build_tool_registry
 
 _RUN_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
@@ -91,6 +96,7 @@ class RunRequest:
     log_dir: str | None = None
     orchestrator: str = "investigation"
     tools_mode: LayerMode | None = None
+    project_id: str | None = None
 
     @classmethod
     def from_incident(cls, payload: dict[str, Any], settings: Settings) -> RunRequest:
@@ -144,10 +150,10 @@ class RunRequest:
         repo_root = repo_root.resolve()
         if not repo_root.is_dir():
             raise ConfigError(f"repository root does not exist: {repo_root}")
-        if settings.allowed_repo_roots and not any(
-            repo_root == root or repo_root.is_relative_to(root) for root in settings.allowed_repo_roots
-        ):
-            raise ConfigError(f"repository root is outside the configured allowlist: {repo_root}")
+        try:
+            repo_root = ensure_within_allowed_roots(repo_root, settings.allowed_repo_roots)
+        except PolicyViolation as exc:
+            raise ConfigError(f"repository root is outside the configured allowlist: {exc}") from exc
 
         if not settings.allowed_repo_roots:
             normalized_scripts = [_rebase_if_inside(item, repo_root) for item in normalized_scripts]
@@ -173,6 +179,10 @@ class RunRequest:
             except ValueError as exc:
                 raise ConfigError("tools_mode must be one of: live, fixture") from exc
 
+        project_id = str(payload.get("project_id") or "").strip() or None
+        if project_id is not None and not valid_project_id(project_id):
+            raise ConfigError("project_id must be 1-200 letters, digits, '.', '_', ':' or '-'")
+
         return cls(
             run_id=run_id,
             incident_text=text,
@@ -185,6 +195,7 @@ class RunRequest:
             log_dir=log_dir_raw,
             orchestrator=orchestrator,
             tools_mode=tools_mode,
+            project_id=project_id,
         )
 
 
@@ -212,6 +223,42 @@ def _build_llm(settings: Settings, modes: ProviderModes):
     if modes.llm is LayerMode.LIVE:
         return LiveLLMFactory(settings)
     return FixtureLLMFactory(settings.fixtures_llm)
+
+
+def _attach_memory(context: RunContext, settings: Settings, request: RunRequest) -> None:
+    """Open the memory store, resolve the Active_Project and start the influence record.
+
+    Memory never blocks a run: an unopenable store leaves ``context.memory``
+    as ``None`` with a warning in the run log.
+    """
+    warnings: list[str] = []
+    store = open_or_none(
+        settings.memory_db,
+        default_limit=settings.memory_search_max_results,
+        warn=warnings.append,
+    )
+    context.memory = store
+    for message in warnings:
+        context.emit("memory", message, level="warning", memory_available=False)
+
+    try:
+        active = identify_active_project(store, explicit=request.project_id, repo_root=request.repo_root)
+    except Exception as exc:  # noqa: BLE001 - project lookup must not fail the run
+        context.emit("memory", f"project identification failed: {type(exc).__name__}", level="warning")
+        active = identify_active_project(None, repo_root=None)
+    context.active_project = active
+    if active.notice:
+        context.emit("memory", active.notice, level="warning", active_project=active.as_dict())
+
+    def _on_change(snapshot: dict[str, Any]) -> None:
+        context.emit("memory", "memory influence updated", kind="memory_influence", memory_influence=snapshot)
+
+    context.memory_influence = build_influence_record(
+        request.run_id,
+        project_id=active.project_id,
+        notice=active.notice,
+        on_change=_on_change,
+    )
 
 
 def build_context(
@@ -271,6 +318,11 @@ def build_context(
                 "experiments": settings.max_experiments,
                 "mcp_calls": settings.max_mcp_calls,
                 "generated_tool_calls": settings.max_generated_tool_calls,
+                "llm_calls": settings.budget_llm_calls,
+                "estimated_tokens": settings.budget_estimated_tokens,
+                "tool_calls": settings.budget_tool_calls,
+                "elapsed_s": settings.budget_elapsed_s,
+                "sub_agents": settings.budget_sub_agents,
             }
         ),
         repo_root=request.repo_root,
@@ -278,6 +330,14 @@ def build_context(
         manifest=manifest,
         manifest_path=manifest_path,
     )
+    _attach_memory(context, settings, request)
+    # Imported here: ``app.orchestration`` imports this module (RunRequest).
+    from app.orchestration.delegation import ParallelCapScheduler
+    from app.orchestration.registry import default_capability_registry
+
+    context.capability_registry = default_capability_registry()
+    context.scheduler = ParallelCapScheduler(settings=settings, cancellation=context.cancellation)
+    context.hypothesis_ledger = HypothesisLedger()
 
     if settings.warptrace_mcp_server:
         module = settings.warptrace_mcp_server.strip()

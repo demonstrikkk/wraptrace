@@ -65,7 +65,16 @@ import {
   VerdictBadge,
 } from "../components/ui/StatusBadge";
 import { Tabs } from "../components/ui/Tabs";
+import { AgentTreeView } from "../components/investigation/adaptive/AgentTreeView";
+import { CancelRunButton } from "../components/investigation/adaptive/CancelRunButton";
+import { EvidenceView } from "../components/investigation/adaptive/EvidenceView";
+import { MemoryRunPanel } from "../components/investigation/adaptive/MemoryRunPanel";
+import { PlanView } from "../components/investigation/adaptive/PlanView";
+import { applyRunSnapshot } from "../data/RunStore";
+import { usePrefersReducedMotion } from "../hooks/usePrefersReducedMotion";
 import type { RunSnapshot } from "../types/api";
+
+type AdaptiveTab = "plan" | "agents" | "memory" | "evidence";
 
 type ReportTab =
   | "diagnosis"
@@ -148,7 +157,17 @@ export function InvestigationWorkspacePage() {
   const snapshot = run.snapshot;
   const report = snapshot?.final_report ?? null;
   const verification = report && isVerification(report.verification) ? report.verification : null;
-  const approvalRequest = snapshot?.approval_request ?? null;
+  const rawApprovalRequest = snapshot?.approval_request ?? null;
+  // Req 17.1: plan approval interrupts are handled by PlanView; a missing
+  // `kind` is a patch approval (backward compatibility).
+  const isPlanApproval = rawApprovalRequest?.kind === "plan_approval";
+  const approvalRequest = isPlanApproval ? null : rawApprovalRequest;
+  const reducedMotion = usePrefersReducedMotion();
+  const [adaptiveTab, setAdaptiveTab] = useState<AdaptiveTab>("plan");
+
+  useEffect(() => {
+    if (isPlanApproval) setAdaptiveTab("plan");
+  }, [isPlanApproval]);
 
   const elapsed = useMemo(() => {
     if (!snapshot?.created_at || !snapshot.finished_at) {
@@ -268,6 +287,7 @@ export function InvestigationWorkspacePage() {
         actions={
           <>
             <CopyButton value={runId} label="Copy run ID" />
+            <CancelRunButton runId={runId} status={snapshot?.status} />
             <Button asChild size="sm" variant="outline">
               <Link to={`/chat/${encodeURIComponent(runId)}`}>
                 <MessageSquare className="h-3.5 w-3.5" />
@@ -334,8 +354,21 @@ export function InvestigationWorkspacePage() {
         </Callout>
       ) : null}
 
+      {snapshot?.status === "cancelled" || snapshot?.status === "canceled" ? (
+        <Callout tone="info" title="Run cancelled">
+          The run was cancelled before completion. Partial results recorded up to that point are
+          shown below.
+        </Callout>
+      ) : null}
+      {snapshot?.status === "budget_exhausted" ? (
+        <Callout tone="warning" title="Budget exhausted">
+          The run stopped because it reached a configured budget limit. Partial results recorded
+          up to that point are shown below.
+        </Callout>
+      ) : null}
+
       {snapshot ? (
-        <Reveal delay={0.04}>
+        <Reveal delay={reducedMotion ? 0 : 0.04}>
           <WorkflowRail events={run.events} status={snapshot.status} />
         </Reveal>
       ) : null}
@@ -378,6 +411,46 @@ export function InvestigationWorkspacePage() {
                 onReject={() => setApprovalMode("reject")}
               />
             ) : null}
+
+            <Panel className={isPlanApproval ? "border-brass-500/35" : undefined}>
+              <div className="flex flex-wrap items-center gap-2 border-b border-graphite-700 px-3 py-2.5">
+                <Tabs
+                  items={[
+                    { value: "plan" as const, label: "Plan" },
+                    { value: "agents" as const, label: "Agents" },
+                    { value: "memory" as const, label: "Memory" },
+                    { value: "evidence" as const, label: "Evidence" },
+                  ]}
+                  value={adaptiveTab}
+                  onChange={setAdaptiveTab}
+                  ariaLabel="Adaptive run views"
+                />
+                {isPlanApproval ? (
+                  <Badge tone="brass" dot className="ml-auto">
+                    Plan awaiting approval
+                  </Badge>
+                ) : null}
+                {adaptiveTab === "memory" ? (
+                  <Button asChild size="xs" variant="outline" className="ml-auto">
+                    <Link to="/memory">
+                      Memory intelligence
+                      <ArrowUpRight className="h-3 w-3" />
+                    </Link>
+                  </Button>
+                ) : null}
+              </div>
+              <div className="p-4">
+                {adaptiveTab === "plan" ? (
+                  <PlanView
+                    snapshot={snapshot}
+                    onApproved={(next) => applyRunSnapshot(runId, next)}
+                  />
+                ) : null}
+                {adaptiveTab === "agents" ? <AgentTreeView snapshot={snapshot} /> : null}
+                {adaptiveTab === "memory" ? <MemoryRunPanel snapshot={snapshot} /> : null}
+                {adaptiveTab === "evidence" ? <EvidenceView snapshot={snapshot} /> : null}
+              </div>
+            </Panel>
 
             {report ? (
               <Panel>
@@ -422,14 +495,24 @@ export function InvestigationWorkspacePage() {
                 <EmptyState
                   icon={<FlaskConical className="h-5 w-5" />}
                   title={
-                    snapshot.status === "awaiting_approval"
+                    isPlanApproval
+                      ? "Waiting for plan approval"
+                      : snapshot.status === "awaiting_approval"
                       ? "Blocked at the human gate"
-                      : snapshot.status === "failed"
+                      : snapshot.status === "failed" ||
+                          snapshot.status === "cancelled" ||
+                          snapshot.status === "budget_exhausted"
                         ? "No report produced"
                         : "Report pending"
                   }
                   description={
-                    snapshot.status === "awaiting_approval"
+                    isPlanApproval
+                      ? "Review the proposed plan above. Approve it as is, or edit it before execution starts."
+                      : snapshot.status === "cancelled"
+                      ? "The run was cancelled before a report was written."
+                      : snapshot.status === "budget_exhausted"
+                      ? "The run reached a budget limit before a report was written."
+                      : snapshot.status === "awaiting_approval"
                       ? "The candidate has been applied and verified in an isolated copy. It is paused until an operator approves or rejects promotion."
                       : snapshot.status === "failed"
                         ? "The run ended before a report could be written. See the failure message and timeline above."

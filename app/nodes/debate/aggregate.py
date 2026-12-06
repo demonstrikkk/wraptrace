@@ -29,6 +29,16 @@ def latest_opinions(opinions: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return list(latest.values())
 
 
+def valid_opinion_count(opinions: list[dict[str, Any]]) -> int:
+    """Specialists whose latest opinion carries at least one hypothesis."""
+    return sum(1 for opinion in latest_opinions(opinions) if opinion.get("hypotheses"))
+
+
+def quorum_shortfall(opinions: list[dict[str, Any]], required: int) -> int:
+    """How many valid specialist opinions are missing; 0 when the quorum is met."""
+    return max(0, required - valid_opinion_count(opinions))
+
+
 def build_support_table(opinions: list[dict[str, Any]], ctx: RunContext) -> list[dict[str, Any]]:
     table: list[dict[str, Any]] = []
     for opinion in latest_opinions(opinions):
@@ -153,5 +163,7 @@ __all__ = [
     "build_support_table",
     "latest_opinions",
     "parse_opinion",
+    "quorum_shortfall",
+    "valid_opinion_count",
     "SUPPORT_THRESHOLD",
 ]

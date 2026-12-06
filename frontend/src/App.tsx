@@ -29,6 +29,7 @@ const HistoricalIntelligencePage = lazy(() =>
     default: module.HistoricalIntelligencePage,
   })),
 );
+const MemoryIntelligencePage = lazy(() => import("./pages/MemoryIntelligencePage"));
 const PatchesPage = lazy(() =>
   import("./pages/PatchesPage").then((module) => ({ default: module.PatchesPage })),
 );
@@ -126,6 +127,7 @@ export default function App() {
             <Route path="/investigations" element={<InvestigationsPage />} />
             <Route path="/investigations/:runId" element={<InvestigationWorkspacePage />} />
             <Route path="/history" element={<HistoricalIntelligencePage />} />
+            <Route path="/memory" element={<MemoryIntelligencePage />} />
             <Route path="/patches" element={<PatchesPage />} />
             <Route path="/patches/:runId" element={<PatchDetailPage />} />
             <Route path="/verification" element={<VerificationPage />} />

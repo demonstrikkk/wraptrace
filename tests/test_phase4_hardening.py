@@ -191,7 +191,7 @@ def _consensus_context(tmp_path: Path, model: _SequenceModel) -> SimpleNamespace
 
     return SimpleNamespace(
         run_id="WT-PHASE4",
-        settings=SimpleNamespace(max_experiments=1),
+        settings=SimpleNamespace(max_experiments=1, debate_quorum=1),
         modes=SimpleNamespace(tools=LayerMode.FIXTURE),
         llm=SimpleNamespace(for_role=lambda _role: model),
         tools=None,
@@ -221,8 +221,16 @@ def test_consensus_retries_after_a_schema_failure(
         lambda **_kwargs: "consensus prompt",
     )
 
+    # One valid opinion satisfies the debate quorum, so the model is consulted.
+    opinions = [
+        {
+            "agent_id": "gpu_specialist",
+            "round_number": 1,
+            "hypotheses": [{"hypothesis_id": "H-1", "claim": "claim", "confidence": 0.5}],
+        }
+    ]
     result = consensus_round(
-        {"debate_round": 2, "opinions": [], "critiques": [], "critique_responses": []},
+        {"debate_round": 2, "opinions": opinions, "critiques": [], "critique_responses": []},
         Runtime(context=ctx),  # type: ignore[arg-type]
     )
 

@@ -50,3 +50,24 @@ class ProviderUnavailable(WarpTraceError):
 
 class PatchRejected(WarpTraceError):
     """A candidate patch failed structural validation."""
+
+
+class MemoryWriteRejected(WarpTraceError):
+    """A memory write was refused; the rejected content is never persisted.
+
+    ``reason`` is a short machine-readable code (``origin``, ``secret``,
+    ``invalid``); the message is safe to show to a user and never echoes the
+    rejected content.
+    """
+
+    def __init__(self, reason: str, message: str):
+        self.reason = reason
+        super().__init__(message)
+
+
+class MemoryEntryNotFound(WarpTraceError):
+    """No memory entry exists with the requested id."""
+
+    def __init__(self, entry_id: str):
+        self.entry_id = entry_id
+        super().__init__(f"memory entry {entry_id!r} not found")

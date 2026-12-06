@@ -1,0 +1,7 @@
+2026-11-28T10:00:02Z INFO loader version=2
+2026-11-28T10:00:02Z WARN pin_memory is disabled; host to device copies may block
+2026-11-28T10:00:03Z WARN batch fetch blocked worker=0 wait_ms=176.0
+2026-11-28T10:00:04Z WARN batch fetch blocked worker=0 wait_ms=175.2
+2026-11-28T10:00:05Z WARN batch fetch blocked worker=0 wait_ms=174.8
+2026-11-28T10:00:06Z WARN batch fetch blocked worker=0 wait_ms=173.9
+2026-11-28T10:00:07Z INFO loader shutdown complete

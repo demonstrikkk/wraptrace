@@ -16,10 +16,11 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.api.manager import RunConflict, RunManager, RunNotFound
-from app.api.routes import catalog, chat_stream, patches, runs
+from app.api.routes import catalog, chat_stream, memory, patches, runs
+from app.api.routes import settings as settings_routes
 from app.config.providers import ConfigError, resolve_modes
 from app.config.settings import PROJECT_ROOT, Settings, get_settings
-from app.models.errors import PolicyViolation
+from app.models.errors import MemoryEntryNotFound, MemoryWriteRejected, PolicyViolation
 from app.orchestration import OrchestrationError, OrchestratorRegistry
 from app.services import CatalogService, ProfileService, RunService, ServiceConflict
 
@@ -40,6 +41,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def lifespan(_: FastAPI):
         yield
         run_service.close()
+        store = getattr(app.state, "memory_store", None)
+        if store is not None:
+            store.close()
 
     app = FastAPI(
         title="WarpTrace",
@@ -59,7 +63,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             CORSMiddleware,
             allow_origins=resolved_settings.cors_origins,
             allow_credentials=False,
-            allow_methods=["GET", "POST", "OPTIONS"],
+            allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
             allow_headers=["*"],
         )
 
@@ -87,6 +91,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.exception_handler(PolicyViolation)
     async def policy_error(_: Request, exc: PolicyViolation) -> JSONResponse:
         return JSONResponse(status_code=403, content={"detail": str(exc)})
+
+    @app.exception_handler(MemoryWriteRejected)
+    async def memory_rejected(_: Request, exc: MemoryWriteRejected) -> JSONResponse:
+        return JSONResponse(status_code=422, content={"detail": str(exc), "reason": exc.reason})
+
+    @app.exception_handler(MemoryEntryNotFound)
+    async def memory_not_found(_: Request, exc: MemoryEntryNotFound) -> JSONResponse:
+        return JSONResponse(status_code=404, content={"detail": str(exc)})
 
     @app.get("/console", response_class=HTMLResponse)
     def legacy_console() -> HTMLResponse:
@@ -138,6 +150,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(chat_stream.router)
     app.include_router(patches.router)
     app.include_router(catalog.router)
+    app.include_router(memory.router)
+    app.include_router(settings_routes.router)
 
     frontend_assets = FRONTEND_DIST / "assets"
     if frontend_assets.is_dir():

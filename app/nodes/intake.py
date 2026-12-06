@@ -14,7 +14,12 @@ from langgraph.runtime import Runtime
 
 from app.graph.context import RunContext
 from app.graph.state import WarpTraceState
+from app.models.errors import PolicyViolation
 from app.nodes.common import add_evidence, evidence_snapshot
+from app.repo.cache import INDEX_CACHE
+from app.repo.change_map import build_change_map, involves_code
+from app.repo.index import RepoIndex, build_or_refresh
+from app.tools.policy import ensure_within_allowed_roots
 
 
 def _repo_metadata(repo_root: Path) -> dict[str, Any]:
@@ -55,12 +60,36 @@ def _repo_metadata(repo_root: Path) -> dict[str, Any]:
     return metadata
 
 
+def refresh_repo_index(
+    repo_root: Path, request_text: str
+) -> tuple[RepoIndex | None, dict[str, Any] | None, str | None]:
+    """Build or refresh the Repo_Index (once per run) and the Change_Map.
+
+    Returns ``(index, change_map, warning)``. The change map is produced only
+    for code-related requests. Indexing problems become a warning; they never
+    reject the run.
+    """
+    try:
+        index = build_or_refresh(repo_root, INDEX_CACHE.get(repo_root))
+    except Exception as exc:  # noqa: BLE001 - the index is an aid, not a gate
+        return None, None, f"repository index unavailable: {type(exc).__name__}: {exc}"
+    INDEX_CACHE.put(repo_root, index)
+    change_map = (
+        build_change_map(request_text, index).as_dict() if involves_code(request_text, index) else None
+    )
+    return index, change_map, None
+
+
 def intake(state: WarpTraceState, runtime: Runtime[RunContext]) -> dict[str, Any]:
     ctx = runtime.context
     errors: list[str] = []
     warnings: list[str] = []
 
     repo_root = Path(state.get("repo_root") or ctx.repo_root).resolve()
+    try:
+        ensure_within_allowed_roots(repo_root, ctx.settings.allowed_repo_roots)
+    except PolicyViolation as exc:
+        errors.append(f"repository rejected: {exc}")
     if repo_root != ctx.repo_root.resolve():
         errors.append(
             f"repository {repo_root} is outside the configured root {ctx.repo_root}; "
@@ -68,6 +97,16 @@ def intake(state: WarpTraceState, runtime: Runtime[RunContext]) -> dict[str, Any
         )
 
     metadata: dict[str, Any] = _repo_metadata(repo_root) if not errors else {"exists": False}
+
+    change_map: dict[str, Any] | None = None
+    if not errors and metadata.get("exists"):
+        index, change_map, index_warning = refresh_repo_index(
+            repo_root, state.get("incident_text", "")
+        )
+        if index is not None:
+            metadata["repo_index"] = index.summary()
+        if index_warning:
+            warnings.append(index_warning)
 
     if not metadata.get("exists"):
         errors.append(f"repository does not exist: {repo_root}")
@@ -119,6 +158,7 @@ def intake(state: WarpTraceState, runtime: Runtime[RunContext]) -> dict[str, Any
         "repo_root": str(repo_root),
         "input_validation": validation,
         "repo_metadata": metadata,
+        "change_map": change_map,
         "run_status": "investigating" if not errors else "failed",
         "current_node": "intake",
         **evidence_snapshot(ctx),

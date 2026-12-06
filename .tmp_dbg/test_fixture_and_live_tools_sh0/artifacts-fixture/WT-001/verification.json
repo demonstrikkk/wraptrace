@@ -1,0 +1,104 @@
+{
+  "status": "INCONCLUSIVE",
+  "gates": [
+    {
+      "gate": "build",
+      "passed": true,
+      "mandatory": true,
+      "detail": "script compiles and config parses",
+      "artifact_path": null,
+      "source_mode": "live",
+      "metrics": {
+        "exit_code": 0
+      }
+    },
+    {
+      "gate": "correctness",
+      "passed": true,
+      "mandatory": true,
+      "detail": "final loss 1.95067 vs baseline 1.95067 (tolerance 1e-05); finite=True",
+      "artifact_path": "C:\\Users\\asus\\Downloads\\wraptrace\\fixtures\\runs\\WT-001\\verify.json",
+      "source_mode": "fixture",
+      "metrics": {
+        "patched_loss": 1.95067,
+        "baseline_loss": 1.95067,
+        "finite": true
+      }
+    },
+    {
+      "gate": "quality",
+      "passed": true,
+      "mandatory": true,
+      "detail": "val accuracy 0.58 vs 0.58; val loss 1.8446 vs 1.84462 (tolerance 0.02)",
+      "artifact_path": null,
+      "source_mode": "fixture",
+      "metrics": {
+        "patched_val_accuracy": 0.58,
+        "baseline_val_accuracy": 0.58,
+        "patched_val_loss": 1.8446,
+        "baseline_val_loss": 1.84462
+      }
+    },
+    {
+      "gate": "performance",
+      "passed": true,
+      "mandatory": true,
+      "detail": "patched median 8820.19 samples/s over 3 trial(s) vs current 2574.82 (+242.6%) and baseline 5532.21; spread 0.0%, noise band 5.0%; peak VRAM not reported",
+      "artifact_path": null,
+      "source_mode": "fixture",
+      "metrics": {
+        "patched_samples_per_second": 8820.19,
+        "current_samples_per_second": 2574.82,
+        "baseline_samples_per_second": 5532.21,
+        "improvement_pct": 242.56,
+        "noise_band_pct": 5.0,
+        "configured_noise_band_pct": 5.0,
+        "noisy": false,
+        "trial_count": 3,
+        "trial_samples_per_second": [
+          8820.19,
+          8820.19,
+          8820.19
+        ],
+        "spread_pct": 0.0,
+        "stdev_pct": 0.0,
+        "peak_vram_mb": null,
+        "vram_delta_pct": null,
+        "vram_ok": true
+      }
+    }
+  ],
+  "reason": "mandatory gates consumed recorded evidence (seeds [7, 8, 9]: INCONCLUSIVE, INCONCLUSIVE, INCONCLUSIVE)",
+  "blocked_by_fixture": true,
+  "failure_category": "FIXTURE_BLOCKED",
+  "failed_gates": [],
+  "failure_evidence_ids": [],
+  "patched_metrics": {
+    "steps": 20,
+    "samples_per_second": 8820.19,
+    "median_step_time_ms": 58.049,
+    "dataloader_wait_ms": 35.2,
+    "compute_ms": 22.944,
+    "val_loss": 1.8446,
+    "val_accuracy": 0.58,
+    "config": {
+      "batch_size": 512,
+      "num_workers": 4,
+      "hidden_dim": 256,
+      "learning_rate": 0.0003,
+      "pin_memory": false,
+      "precision": "fp32"
+    }
+  },
+  "seed_count": 3,
+  "seeds": [
+    7,
+    8,
+    9
+  ],
+  "seed_verdicts": [
+    "INCONCLUSIVE",
+    "INCONCLUSIVE",
+    "INCONCLUSIVE"
+  ]
+}

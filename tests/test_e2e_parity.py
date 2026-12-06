@@ -86,6 +86,7 @@ def _run(settings_factory, payload: dict, repo: Path, tmp_path: Path, tools: str
         warptrace_tools=tools,
         approval_required=False,
         enable_nsight_profiling=False,
+        verification_seed_count=2,
     )
     request = RunRequest.from_incident(payload, settings)
     graph, context = build_runtime(settings, request, checkpointer=InMemorySaver())

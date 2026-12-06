@@ -35,7 +35,9 @@ from app.config.providers import ConfigError, LayerMode, resolve_modes
 from app.config.settings import Settings
 from app.evidence.patch_lifecycle import PatchLifecycleStore
 from app.evidence.profile_db import ProfileDatabase
+from app.graph.cancellation import RunCancelled
 from app.graph.context import RunContext
+from app.models.errors import BudgetExhausted
 from app.models.llm_live import LiveLLMFactory
 from app.nodes.debate.parsing import content_text
 from app.orchestration import OrchestratorRegistry
@@ -45,9 +47,17 @@ from app.chat.stream import StreamAccumulator, stream_agent
 
 logger = logging.getLogger(__name__)
 
-RunStatus = Literal["queued", "running", "awaiting_approval", "completed", "failed"]
+RunStatus = Literal[
+    "queued",
+    "running",
+    "awaiting_approval",
+    "completed",
+    "failed",
+    "cancelled",
+    "budget_exhausted",
+]
 
-TERMINAL: frozenset[str] = frozenset({"completed", "failed"})
+TERMINAL: frozenset[str] = frozenset({"completed", "failed", "cancelled", "budget_exhausted"})
 
 
 def _now() -> str:
@@ -110,6 +120,20 @@ class RunNotFound(KeyError):
     """No in-memory session and no persisted report for this id."""
 
 
+def _memory_snapshot(context: Any) -> dict[str, Any]:
+    snapshot = getattr(context, "memory_snapshot", None)
+    return snapshot() if callable(snapshot) else {}
+
+
+def _plan_snapshot(context: Any) -> dict[str, Any]:
+    snapshot = getattr(context, "plan_snapshot", None)
+    return snapshot() if callable(snapshot) else {}
+
+
+PLAN_APPROVAL_KIND = "plan_approval"
+PATCH_APPROVAL_KIND = "patch_approval"
+
+
 @dataclass
 class RunSession:
     run_id: str
@@ -125,6 +149,9 @@ class RunSession:
     final_report: dict[str, Any] | None = None
     approval_request: dict[str, Any] | None = None
     approval_decision: dict[str, Any] | None = None
+    # Which interrupt the run is paused at: "plan_approval" or "patch_approval".
+    interrupt_kind: str | None = None
+    plan_decision: dict[str, Any] | None = None
     error: str | None = None
     created_at: str = field(default_factory=_now)
     finished_at: str | None = None
@@ -158,6 +185,8 @@ class RunSession:
                 "parent_run_id": self.parent_run_id,
                 "approval_request": self.approval_request,
                 "approval_decision": self.approval_decision,
+                "interrupt_kind": self.interrupt_kind,
+                "plan_decision": self.plan_decision,
                 "final_report": self.final_report,
                 "report_status": (self.final_report or {}).get("status"),
                 "verification_status": ((self.final_report or {}).get("verification") or {}).get("status"),
@@ -166,6 +195,9 @@ class RunSession:
                 "promotion_status": (lifecycle or {}).get("promotion_status"),
                 "budgets": self.context.budgets.snapshot(),
                 "metrics": self.context.metrics.snapshot(),
+                "cancelled": self.status == "cancelled",
+                **_memory_snapshot(self.context),
+                **_plan_snapshot(self.context),
             }
 
 
@@ -275,8 +307,11 @@ class RunManager:
         with session.lock:
             if session.status != "awaiting_approval":
                 raise RunConflict(f"run {run_id} is {session.status}, not awaiting approval")
+            if session.interrupt_kind == PLAN_APPROVAL_KIND:
+                raise RunConflict(f"run {run_id} is awaiting plan approval; use /plan-approval")
             session.status = "running"
             session.approval_request = None
+            session.interrupt_kind = None
             session.approval_decision = decision
 
         adapter = self.orchestrators.resolve(session.orchestrator_id)
@@ -289,6 +324,29 @@ class RunManager:
         thread.start()
         return session
 
+    def approve_plan(self, run_id: str, decision: dict[str, Any]) -> RunSession:
+        """Resume a run paused at ``plan_gate``/``replan`` with the plan decision."""
+        session = self.get_session(run_id)
+        with session.lock:
+            if session.status != "awaiting_approval":
+                raise RunConflict(f"run {run_id} is {session.status}, not awaiting approval")
+            if session.interrupt_kind != PLAN_APPROVAL_KIND:
+                raise RunConflict(f"run {run_id} is awaiting patch approval, not plan approval")
+            session.status = "running"
+            session.approval_request = None
+            session.interrupt_kind = None
+            session.plan_decision = decision
+
+        adapter = self.orchestrators.resolve(session.orchestrator_id)
+        thread = threading.Thread(
+            target=self._invoke,
+            args=(session, adapter.resume_input(decision)),
+            name=f"warptrace-{run_id}-plan-resume",
+            daemon=True,
+        )
+        thread.start()
+        return session
+
     def _invoke(self, session: RunSession, graph_input: Any) -> None:
         try:
             result = session.graph.invoke(
@@ -296,16 +354,39 @@ class RunManager:
                 config=session.config,
                 context=session.context,
             )
+        except RunCancelled:
+            self._end_cancelled(session)
+            return
+        except BudgetExhausted as exc:
+            session.context.cancellation.terminate_all()
+            if session.context.cancellation.is_cancelled():
+                self._end_cancelled(session)
+                return
+            session.set_status("budget_exhausted", error=str(exc))
+            session.context.emit("run", "run ended: budget exhausted", status="budget_exhausted")
+            self._persist_session(session)
+            return
         except Exception as exc:  # noqa: BLE001 - the session records failure
+            if session.context.cancellation.is_cancelled():
+                self._end_cancelled(session)
+                return
             session.set_status("failed", error=f"{type(exc).__name__}: {exc}")
             self._persist_session(session)
+            return
+
+        if session.context.cancellation.is_cancelled():
+            self._end_cancelled(session)
             return
 
         if "__interrupt__" in result:
             interrupts = result.get("__interrupt__") or ()
             payload = interrupts[0].value if interrupts else {}
+            request = dict(payload) if isinstance(payload, dict) else {}
+            kind = str(request.get("kind") or PATCH_APPROVAL_KIND)
+            request["kind"] = kind
             with session.lock:
-                session.approval_request = payload if isinstance(payload, dict) else {}
+                session.approval_request = request
+                session.interrupt_kind = kind
                 session.status = "awaiting_approval"
             self._persist_session(session)
             return
@@ -320,7 +401,40 @@ class RunManager:
                 session.error = "graph finished without producing a report"
         self._persist_session(session)
 
+    def cancel(self, run_id: str) -> RunSession:
+        """Cancel a run: stop new steps and kill live subprocesses and sub-agents.
+
+        The status flips immediately; live handles are terminated on a helper
+        thread (bounded to 10 s) so the request returns at once.
+        """
+        session = self.get_session(run_id)
+        with session.lock:
+            if session.status in TERMINAL:
+                raise RunConflict(f"run {run_id} is already {session.status}")
+        session.context.cancellation.request_cancel()
+        self._end_cancelled(session)
+        return session
+
+    def _end_cancelled(self, session: RunSession) -> None:
+        with session.lock:
+            already = session.status == "cancelled"
+            if session.status not in TERMINAL:
+                session.status = "cancelled"
+                session.approval_request = None
+                session.finished_at = _now()
+        if not already:
+            session.context.emit("run", "run cancelled", status="cancelled", cancelled=True)
+            threading.Thread(
+                target=session.context.cancellation.terminate_all,
+                name=f"warptrace-{session.run_id}-terminate",
+                daemon=True,
+            ).start()
+            self._persist_session(session)
+
     def _persist_session(self, session: RunSession) -> None:
+        persist_memory = getattr(session.context, "persist_memory_influence", None)
+        if callable(persist_memory):
+            persist_memory()
         payload = session.snapshot()
         payload["request"] = {
             "incident_text": session.request.incident_text,
@@ -331,6 +445,7 @@ class RunManager:
             "training_command": session.request.training_command,
             "orchestrator": session.request.orchestrator,
             "tools_mode": session.request.tools_mode.value if session.request.tools_mode else None,
+            "project_id": getattr(session.request, "project_id", None),
         }
         target = self.settings.artifact_root / session.run_id / "session.json"
         self._write_json_atomic(target, payload)
@@ -472,6 +587,18 @@ class RunManager:
             "promotion_status": (lifecycle or {}).get("promotion_status"),
             "request": request,
             "persisted": True,
+            "plan": report.get("plan", session.get("plan")),
+            "plan_revisions": report.get("plan_revisions", session.get("plan_revisions") or []),
+            "run_type": report.get("run_type", session.get("run_type")),
+            "agents": report.get("agents", session.get("agents") or []),
+            "agent_aggregate": report.get("agent_aggregate", session.get("agent_aggregate")),
+            "hypotheses": report.get("hypothesis_ledger", session.get("hypotheses") or []),
+            "memory_influence": report.get("memory_influence", session.get("memory_influence")),
+            "memory_included_ids": report.get(
+                "memory_included_ids", session.get("memory_included_ids") or []
+            ),
+            "memory_written_ids": report.get("memory_written_ids", session.get("memory_written_ids") or []),
+            "cancelled": False,
         }
 
     def list_runs(

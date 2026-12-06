@@ -3,7 +3,12 @@ import { reduceArtifact, toEntry } from "../genui/artifacts";
 import type { ArtifactCollection } from "../genui/artifacts";
 import { describeApiError } from "../lib/errors";
 import type {
+  AgentAggregate,
+  AgentLifecycle,
   ChatMessage,
+  MemoryInfluence,
+  Plan,
+  PlanRevision,
   RunSnapshot,
   StreamStatus,
   TimelineEvent,
@@ -23,7 +28,129 @@ import type {
  * not, because a background tab should not hold a socket per visited run.
  */
 
-const TERMINAL_STATUSES = new Set(["completed", "failed", "cancelled", "canceled"]);
+const TERMINAL_STATUSES = new Set([
+  "completed",
+  "failed",
+  "cancelled",
+  "canceled",
+  "budget_exhausted",
+]);
+
+/**
+ * Fields the adaptive-intelligence SSE events maintain on the snapshot. A
+ * `status` frame that omits one of them must not wipe what the stream already
+ * delivered, so `mergeRunSnapshot` carries them over when absent.
+ */
+const STREAMED_SNAPSHOT_FIELDS = [
+  "plan",
+  "plan_revisions",
+  "run_type",
+  "agents",
+  "agent_aggregate",
+  "hypotheses",
+  "memory_influence",
+  "memory_retrieved_ids",
+  "memory_included_ids",
+  "memory_written_ids",
+] as const satisfies readonly (keyof RunSnapshot)[];
+
+export function mergeRunSnapshot(
+  current: RunSnapshot | null,
+  incoming: RunSnapshot,
+): RunSnapshot {
+  if (!current || current.run_id !== incoming.run_id) return incoming;
+  let merged: RunSnapshot | null = null;
+  for (const key of STREAMED_SNAPSHOT_FIELDS) {
+    if (incoming[key] === undefined && current[key] !== undefined) {
+      merged ??= { ...incoming };
+      (merged as unknown as Record<string, unknown>)[key] = current[key];
+    }
+  }
+  return merged ?? incoming;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function revisionKey(revision: PlanRevision): string {
+  return `${revision.revised_at}|${revision.reason}`;
+}
+
+/**
+ * Applies one adaptive-intelligence progress event (`kind` = plan,
+ * plan_revision, agent, memory_influence) to a snapshot. Returns the same
+ * reference when the event carries nothing for the snapshot, so callers can
+ * skip a notify. Idempotent: the stream replays from seq 0 on reconnect.
+ */
+export function applyRunEventToSnapshot(
+  snapshot: RunSnapshot,
+  event: TimelineEvent,
+): RunSnapshot {
+  switch (event.kind) {
+    case "plan": {
+      if (!isRecord(event.plan)) return snapshot;
+      const next: RunSnapshot = { ...snapshot, plan: event.plan as unknown as Plan };
+      if (typeof event.run_type === "string") next.run_type = event.run_type;
+      return next;
+    }
+    case "plan_revision": {
+      let next = snapshot;
+      if (isRecord(event.plan)) next = { ...next, plan: event.plan as unknown as Plan };
+      if (isRecord(event.revision)) {
+        const revision = event.revision as unknown as PlanRevision;
+        const existing = next.plan_revisions ?? [];
+        if (!existing.some((item) => revisionKey(item) === revisionKey(revision))) {
+          next = { ...next, plan_revisions: [...existing, revision] };
+        }
+      }
+      return next;
+    }
+    case "agent": {
+      let next = snapshot;
+      if (isRecord(event.agent) && typeof event.agent.agent_id === "string") {
+        const agent = event.agent as unknown as AgentLifecycle;
+        const agents = next.agents ?? [];
+        const index = agents.findIndex((item) => item.agent_id === agent.agent_id);
+        const upserted =
+          index === -1
+            ? [...agents, agent]
+            : agents.map((item, i) => (i === index ? { ...item, ...agent } : item));
+        next = { ...next, agents: upserted };
+      }
+      if (isRecord(event.agent_aggregate)) {
+        next = { ...next, agent_aggregate: event.agent_aggregate as unknown as AgentAggregate };
+      }
+      return next;
+    }
+    case "memory_influence": {
+      if (!isRecord(event.memory_influence)) return snapshot;
+      const influence = event.memory_influence as unknown as MemoryInfluence;
+      const next: RunSnapshot = { ...snapshot, memory_influence: influence };
+      if (Array.isArray(influence.retrieved_ids)) next.memory_retrieved_ids = influence.retrieved_ids;
+      if (Array.isArray(influence.written_ids)) next.memory_written_ids = influence.written_ids;
+      return next;
+    }
+    default:
+      return snapshot;
+  }
+}
+
+/** Folds an adaptive event into the run's snapshot; no-op when nothing changes. */
+export function applyRunEvent(runId: string, event: TimelineEvent): void {
+  const current = getRunEntry(runId).snapshot;
+  if (!current) return;
+  const next = applyRunEventToSnapshot(current, event);
+  if (next !== current) update(runId, { snapshot: next });
+}
+
+/** Marks the run cancelled, keeping streamed fields the final frame omits. */
+export function applyRunCancelled(runId: string, snapshot: RunSnapshot | null): void {
+  const current = getRunEntry(runId).snapshot;
+  const base = snapshot ? mergeRunSnapshot(current, snapshot) : current;
+  if (!base) return;
+  update(runId, { snapshot: { ...base, status: "cancelled" } });
+}
 
 export interface RunEntry {
   runId: string;
@@ -164,14 +291,19 @@ function startStreaming(runId: string, client: WarpTraceClient): void {
 
   runtime.unsubscribe = client.subscribeRunEvents(runId, {
     onSnapshot: (snapshot) => {
-      update(runId, { snapshot });
+      update(runId, { snapshot: mergeRunSnapshot(getRunEntry(runId).snapshot, snapshot) });
       if (TERMINAL_STATUSES.has(snapshot.status)) stopStreaming(runId);
+    },
+    onCancelled: (snapshot) => {
+      applyRunCancelled(runId, snapshot);
+      stopStreaming(runId);
     },
     onEvent: (event) => {
       if (event.node === "artifact") {
         applyArtifact(runId, event.artifact);
         return;
       }
+      applyRunEvent(runId, event);
       const current = getRunEntry(runId).events;
       update(runId, { events: mergeRunEvents(current, [event]) });
     },
@@ -331,7 +463,7 @@ export function reloadRun(runId: string, client: WarpTraceClient): void {
 }
 
 export function applyRunSnapshot(runId: string, snapshot: RunSnapshot): void {
-  update(runId, { snapshot });
+  update(runId, { snapshot: mergeRunSnapshot(getRunEntry(runId).snapshot, snapshot) });
   const runtime = runtimes.get(runId);
   if (runtime?.client) {
     if (TERMINAL_STATUSES.has(snapshot.status)) stopStreaming(runId);

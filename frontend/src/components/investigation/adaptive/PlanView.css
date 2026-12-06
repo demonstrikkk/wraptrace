@@ -1,0 +1,15 @@
+.plan-view__step,
+.plan-view__revisions-toggle-icon {
+  transition: background-color 150ms ease, border-color 150ms ease, transform 150ms ease;
+}
+
+.plan-view__revisions[open] .plan-view__revisions-toggle-icon {
+  transform: rotate(90deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .plan-view__step,
+  .plan-view__revisions-toggle-icon {
+    transition: none;
+  }
+}

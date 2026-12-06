@@ -188,6 +188,9 @@ class VerificationResult(_Base):
     failed_gates: list[str] = Field(default_factory=list)
     failure_evidence_ids: list[str] = Field(default_factory=list)
     patched_metrics: dict[str, Any] = Field(default_factory=dict)
+    seed_count: int | None = None
+    seeds: list[int] = Field(default_factory=list)
+    seed_verdicts: list[str] = Field(default_factory=list)
 
     @property
     def failed_gate_names(self) -> list[str]:

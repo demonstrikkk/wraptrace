@@ -25,6 +25,8 @@ from app.reporting.markdown import render_markdown
 
 
 def _run_status(state: WarpTraceState) -> str:
+    if state.get("plan_approval_status") == "REJECTED":
+        return "plan_rejected"
     verification = state.get("verification_result") or {}
     if verification.get("status") == "INCONCLUSIVE":
         return "inconclusive"
@@ -288,6 +290,25 @@ def final_report(state: WarpTraceState, runtime: Runtime[RunContext]) -> dict[st
         "errors": state.get("errors", []),
         "generated_at": datetime.now(UTC).isoformat(timespec="seconds"),
     }
+    report.update(_adaptive_sections(ctx, state))
+
+    memory_written_ids: list[str] = []
+    try:
+        from app.memory.learning import promote
+
+        memory_written_ids = [entry.id for entry in promote(ctx, report) if entry.id]
+    except Exception as exc:  # noqa: BLE001 - learning never fails the report
+        ctx.emit("final_report", f"learning loop skipped: {type(exc).__name__}")
+    record = ctx.memory_influence
+    report["memory_written_ids"] = record.written_ids if record is not None else memory_written_ids
+    report["memory_influence"] = record.as_dict() if record is not None else None
+    if memory_written_ids:
+        ctx.emit(
+            "final_report",
+            f"{len(memory_written_ids)} memory entr(ies) learned from this run",
+            kind="memory_written",
+            memory_written_ids=memory_written_ids,
+        )
 
     artifact = ctx.artifacts.write_json(ctx.run_id, "report.json", report)
     report["artifact_path"] = artifact
@@ -308,7 +329,25 @@ def final_report(state: WarpTraceState, runtime: Runtime[RunContext]) -> dict[st
     return {
         "final_report": report,
         "run_status": report["status"],
+        "memory_written_ids": list(report.get("memory_written_ids") or []),
         "current_node": "final_report",
+    }
+
+
+def _adaptive_sections(ctx: RunContext, state: WarpTraceState) -> dict[str, Any]:
+    """Additive report fields: plan, sub-agents, hypothesis ledger, memory use."""
+    ledger = getattr(ctx, "hypothesis_ledger", None)
+    return {
+        "plan": state.get("plan"),
+        "plan_edits": state.get("plan_edits") or [],
+        "plan_revisions": state.get("plan_revisions") or [],
+        "run_type": state.get("run_type"),
+        "agents": state.get("agents") or list(getattr(ctx, "agents", []) or []),
+        "agent_aggregate": state.get("agent_aggregate"),
+        # ``hypotheses`` above keeps the specialists' debate hypotheses; the
+        # ledger records the proposed/confirmed/failed/unresolved lifecycle.
+        "hypothesis_ledger": ledger.as_list() if ledger is not None else (state.get("hypotheses") or []),
+        "memory_included_ids": list(getattr(ctx, "context_included_memory_ids", []) or []),
     }
 
 

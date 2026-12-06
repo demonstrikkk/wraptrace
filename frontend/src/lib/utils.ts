@@ -151,6 +151,7 @@ export function runStatusTone(status: string | null | undefined): Tone {
     case "passed":
       return "sage";
     case "awaiting_approval":
+    case "budget_exhausted":
       return "brass";
     case "running":
       return "steel";

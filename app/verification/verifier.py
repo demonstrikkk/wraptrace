@@ -14,19 +14,21 @@ from __future__ import annotations
 import json
 import math
 import statistics
-import subprocess
 import sys
 import time
 from collections.abc import Mapping
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import yaml
 
 from app.config.providers import LayerMode
+from app.graph.cancellation import RunCancelled
 from app.graph.context import RunContext
 from app.models.schemas import GateResult, Verdict, VerificationResult
 from app.tools.cuda_runner import compile_cuda_source, detect_cuda_target, run_cuda_binary
+from app.verification.subprocess_safety import run_bounded
 
 
 def _load_json(path: Path) -> dict[str, Any] | None:
@@ -49,13 +51,43 @@ def _finite(values: Any) -> bool:
     return all(isinstance(v, int | float) and math.isfinite(float(v)) for v in values)
 
 
+BASE_SEED = 7
+
+
+def derive_seed_values(count: int, base: int = BASE_SEED) -> list[int]:
+    """Return ``count`` distinct, deterministic seed values (``base``, ``base+1``, ...)."""
+    if count < 1:
+        raise ValueError("seed count must be at least 1")
+    return [base + offset for offset in range(count)]
+
+
+def aggregate_seed_verdicts(outcomes: list[bool]) -> str:
+    """Combine per-seed outcomes (True = that seed passed).
+
+    All pass is PASS, all fail is FAIL, any disagreement is INCONCLUSIVE.
+    """
+    if not outcomes:
+        raise ValueError("at least one seed outcome is required")
+    if all(outcomes):
+        return "PASS"
+    if not any(outcomes):
+        return "FAIL"
+    return "INCONCLUSIVE"
+
+
+def _trial_name(index: int, seed: int | None) -> str:
+    if seed is None:
+        return f"verify_trial_{index + 1}.json"
+    return f"verify_seed{seed}_trial_{index + 1}.json"
+
+
 def _run_training(
     ctx: RunContext,
     worktree: Path,
     name: str,
     max_steps: int,
     *,
-    seed: int = 7,
+    seed: int,
 ) -> tuple[dict[str, Any] | None, str]:
     out_ref = f"{ctx.run_id}/{name}"
     out_path = Path(ctx.artifacts.path_for(out_ref))
@@ -74,17 +106,19 @@ def _run_training(
         str(out_path),
     ]
     started = time.monotonic()
-    try:
-        completed = subprocess.run(
-            argv,
-            cwd=str(worktree),
-            capture_output=True,
-            text=True,
-            timeout=ctx.settings.verifier_timeout_s,
-            check=False,
-        )
-    except subprocess.TimeoutExpired:
-        return None, "training run exceeded the verifier time budget"
+    completed = run_bounded(
+        argv,
+        cwd=worktree,
+        timeout_s=ctx.settings.subprocess_timeout_s,
+        max_bytes=ctx.settings.subprocess_max_output_bytes,
+        cancellation=ctx.cancellation,
+    )
+    if completed.timed_out:
+        return None, "timeout: training run exceeded the subprocess time limit"
+    if completed.cancelled:
+        return None, "cancelled: the run was cancelled during training"
+    if completed.error:
+        return None, f"training could not be started: {completed.error}"
 
     elapsed = round(time.monotonic() - started, 2)
     if completed.returncode != 0:
@@ -162,18 +196,26 @@ def _cuda_trials(
     ctx: RunContext,
     worktree: Path,
     cuda_binary: Path,
+    *,
+    seed: int | None = None,
 ) -> tuple[list[dict[str, Any]] | None, LayerMode, str, str | None]:
     repeats = max(1, ctx.settings.performance_repeats)
     warmup_runs = 1 if ctx.settings.performance_warmup_steps > 0 else 0
+    run_kwargs: dict[str, Any] = {
+        "cwd": worktree,
+        "timeout_s": ctx.settings.subprocess_timeout_s,
+        "cancellation": ctx.cancellation,
+        "max_bytes": ctx.settings.subprocess_max_output_bytes,
+    }
     for _ in range(warmup_runs):
-        warm = run_cuda_binary(cuda_binary, cwd=worktree, timeout_s=ctx.settings.verifier_timeout_s)
+        warm = run_cuda_binary(cuda_binary, **run_kwargs)
         if warm.get("status") != "ok":
             return None, LayerMode.LIVE, f"CUDA warm-up failed: {warm.get('reason') or warm.get('stderr')}", None
 
     trials: list[dict[str, Any]] = []
     first_ref: str | None = None
     for index in range(repeats):
-        ran = run_cuda_binary(cuda_binary, cwd=worktree, timeout_s=ctx.settings.verifier_timeout_s)
+        ran = run_cuda_binary(cuda_binary, **run_kwargs)
         if ran.get("status") != "ok" or not isinstance(ran.get("metrics"), dict):
             return (
                 None,
@@ -181,7 +223,7 @@ def _cuda_trials(
                 f"CUDA trial {index + 1} failed: {ran.get('reason') or ran.get('stderr')}",
                 None,
             )
-        ref = ctx.artifacts.write_json(ctx.run_id, f"verify_trial_{index + 1}.json", ran["metrics"])
+        ref = ctx.artifacts.write_json(ctx.run_id, _trial_name(index, seed), ran["metrics"])
         if first_ref is None:
             first_ref = ref
         trials.append(ran["metrics"])
@@ -195,6 +237,7 @@ def _patched_trials(
     worktree: Path,
     *,
     cuda_binary: Path | None = None,
+    seed: int | None = None,
 ) -> tuple[list[dict[str, Any]] | None, LayerMode, str, str | None]:
     """Return (trials, provenance, detail, artifact_path).
 
@@ -217,16 +260,18 @@ def _patched_trials(
         )
 
     if cuda_binary is not None:
-        return _cuda_trials(ctx, worktree, cuda_binary)
+        return _cuda_trials(ctx, worktree, cuda_binary, seed=seed)
 
+    if seed is None:
+        seed = derive_seed_values(1)[0]
     warmup_steps = max(0, ctx.settings.performance_warmup_steps)
     if warmup_steps:
         warmup, error = _run_training(
             ctx,
             worktree,
-            "verify_warmup.json",
+            f"verify_seed{seed}_warmup.json",
             warmup_steps,
-            seed=7,
+            seed=seed,
         )
         if warmup is None:
             return None, LayerMode.LIVE, f"warm-up failed: {error}", None
@@ -236,9 +281,9 @@ def _patched_trials(
         metrics, error = _run_training(
             ctx,
             worktree,
-            f"verify_trial_{index + 1}.json",
+            _trial_name(index, seed),
             ctx.settings.max_benchmark_steps,
-            seed=7,
+            seed=seed,
         )
         if metrics is None:
             return None, LayerMode.LIVE, f"trial {index + 1} failed: {error}", None
@@ -248,14 +293,14 @@ def _patched_trials(
         f"{len(trials)} measured trial(s) after "
         f"{warmup_steps} warm-up step(s)"
     )
-    return trials, LayerMode.LIVE, detail, f"{ctx.run_id}/verify_trial_1.json"
+    return trials, LayerMode.LIVE, detail, f"{ctx.run_id}/{_trial_name(0, seed)}"
 
 
 def _patched_metrics(
-    ctx: RunContext, worktree: Path
+    ctx: RunContext, worktree: Path, *, seed: int | None = None
 ) -> tuple[dict[str, Any] | None, LayerMode, str, str | None]:
     """Return (aggregate metrics, provenance, detail, artifact_path)."""
-    trials, mode, detail, artifact = _patched_trials(ctx, worktree)
+    trials, mode, detail, artifact = _patched_trials(ctx, worktree, seed=seed)
     if trials is None:
         return None, mode, detail, artifact
     return _aggregate_trials(trials), mode, detail, artifact
@@ -278,7 +323,9 @@ def build_gate(
             cuda_source,
             out_bin,
             cwd=worktree,
-            timeout_s=ctx.settings.verifier_timeout_s,
+            timeout_s=ctx.settings.subprocess_timeout_s,
+            cancellation=ctx.cancellation,
+            max_bytes=ctx.settings.subprocess_max_output_bytes,
         )
         return GateResult(
             gate="build",
@@ -315,24 +362,27 @@ def build_gate(
             source_mode="live",
         )
 
-    completed = subprocess.run(
+    completed = run_bounded(
         [sys.executable, "-m", "py_compile", "train.py"],
-        cwd=str(worktree),
-        capture_output=True,
-        text=True,
-        timeout=60,
-        check=False,
+        cwd=worktree,
+        timeout_s=min(60.0, ctx.settings.subprocess_timeout_s),
+        max_bytes=ctx.settings.subprocess_max_output_bytes,
+        cancellation=ctx.cancellation,
     )
+    if completed.returncode == 0:
+        build_detail = "script compiles and config parses"
+    elif completed.timed_out:
+        build_detail = "timeout: py_compile exceeded its time limit"
+    elif completed.cancelled:
+        build_detail = "cancelled: the run was cancelled during the build check"
+    else:
+        build_detail = (completed.error or completed.stderr).strip()[:600]
     return GateResult(
         gate="build",
         passed=completed.returncode == 0,
-        detail=(
-            "script compiles and config parses"
-            if completed.returncode == 0
-            else completed.stderr.strip()[:600]
-        ),
+        detail=build_detail,
         source_mode="live",
-        metrics={"exit_code": completed.returncode},
+        metrics={"exit_code": completed.returncode if completed.returncode is not None else -1},
     )
 
 
@@ -613,6 +663,65 @@ def _evidence_refs(state: Mapping[str, Any]) -> list[dict[str, Any]]:
     return [item for item in refs if isinstance(item, dict)] if isinstance(refs, list) else []
 
 
+_SEED_SENSITIVE_KEYS = ("loss", "grad_norm", "val_loss", "val_accuracy")
+
+
+def _seed_reference(
+    ctx: RunContext,
+    baseline: dict[str, Any] | None,
+    seed: int,
+    *,
+    live_training: bool,
+) -> dict[str, Any] | None:
+    """Baseline for one seed.
+
+    The recorded baseline was produced at ``BASE_SEED``. Loss and validation
+    figures depend on the seed, so another seed is compared against the
+    unpatched repository run at that same seed, never against a different seed's
+    numbers. Throughput stays on the recorded baseline.
+    """
+    if baseline is None or not live_training or seed == BASE_SEED:
+        return baseline
+    reference, error = _run_training(
+        ctx,
+        ctx.repo_root,
+        f"verify_seed{seed}_reference.json",
+        ctx.settings.max_benchmark_steps,
+        seed=seed,
+    )
+    if reference is None:
+        ctx.emit("verify", f"no same-seed reference for seed {seed}: {error}", seed=seed)
+        return baseline
+    return {**baseline, **{key: reference[key] for key in _SEED_SENSITIVE_KEYS if key in reference}}
+
+
+@dataclass
+class _SeedRun:
+    seed: int
+    gates: list[GateResult]
+    verdict: Verdict
+    blocked: bool
+    patched: dict[str, Any] | None
+    trials: list[dict[str, Any]] | None
+
+
+def _combine_seed_runs(runs: list[_SeedRun]) -> tuple[Verdict, bool]:
+    """Fold per-seed verdicts into one: all PASS, all REJECT, otherwise INCONCLUSIVE."""
+    if any(run.verdict == "INCONCLUSIVE" for run in runs):
+        return "INCONCLUSIVE", any(run.blocked for run in runs)
+    combined = aggregate_seed_verdicts([run.verdict == "PASS" for run in runs])
+    return {"PASS": "PASS", "FAIL": "REJECT"}.get(combined, "INCONCLUSIVE"), False  # type: ignore[return-value]
+
+
+def _record_seeds(ctx: RunContext, seeds: list[int]) -> None:
+    """Write seed count and values to the Manifest before any subprocess starts."""
+    ctx.manifest["verification"] = {"seed_count": len(seeds), "seeds": list(seeds)}
+    try:
+        ctx.artifacts.write_json(ctx.run_id, "manifest.json", ctx.manifest)
+    except OSError:
+        ctx.emit("verify", "could not rewrite the manifest with the verification seeds")
+
+
 def run_verification(
     ctx: RunContext,
     worktree: Path,
@@ -621,33 +730,63 @@ def run_verification(
     current = (state.get("reproduction_result") or {}).get("metrics")
     baseline = _baseline(ctx) or (dict(current) if isinstance(current, dict) else None)
 
+    # The seed count and every seed value are recorded before any subprocess starts.
+    seeds = derive_seed_values(ctx.settings.verification_seed_count)
+    _record_seeds(ctx, seeds)
+
     build = build_gate(ctx, worktree, state)
     raw_bin = (build.metrics or {}).get("binary_path")
     cuda_binary = Path(raw_bin) if (build.passed and isinstance(raw_bin, str) and raw_bin) else None
-    trials, mode, detail, trial_artifact = (
-        (None, LayerMode.LIVE, build.detail, None)
-        if not build.passed and (build.metrics or {}).get("cuda_source")
-        else _patched_trials(ctx, worktree, cuda_binary=cuda_binary)
-    )
-    patched = _aggregate_trials(trials) if trials else None
-    correctness, patched = correctness_gate(
-        ctx,
-        worktree,
-        baseline,
-        precomputed=(patched, mode, detail, trial_artifact),
-    )
-    quality = quality_gate(ctx, patched, baseline, mode)
-    performance = performance_gate(
-        ctx,
-        patched,
-        baseline,
-        current,
-        mode,
-        patched_trials=trials,
-    )
+    build_failed_cuda = not build.passed and bool((build.metrics or {}).get("cuda_source"))
 
-    gates = [build, correctness, quality, performance]
-    verdict, blocked = decide(gates)
+    # Each seed is an independent set of subprocesses, run one after another so
+    # concurrent benchmarks cannot distort each other's throughput measurement.
+    seed_runs: list[_SeedRun] = []
+    for seed in seeds:
+        if ctx.cancellation.is_cancelled():
+            break
+        trials, mode, detail, trial_artifact = (
+            (None, LayerMode.LIVE, build.detail, None)
+            if build_failed_cuda
+            else _patched_trials(ctx, worktree, cuda_binary=cuda_binary, seed=seed)
+        )
+        patched = _aggregate_trials(trials) if trials else None
+        seed_baseline = _seed_reference(
+            ctx,
+            baseline,
+            seed,
+            live_training=(
+                ctx.modes.tools is LayerMode.LIVE and cuda_binary is None and not build_failed_cuda
+            ),
+        )
+        correctness, patched = correctness_gate(
+            ctx,
+            worktree,
+            seed_baseline,
+            precomputed=(patched, mode, detail, trial_artifact),
+        )
+        quality = quality_gate(ctx, patched, seed_baseline, mode)
+        performance = performance_gate(
+            ctx,
+            patched,
+            baseline,
+            current,
+            mode,
+            patched_trials=trials,
+        )
+        seed_gates = [build, correctness, quality, performance]
+        seed_verdict, seed_blocked = decide(seed_gates)
+        seed_runs.append(_SeedRun(seed, seed_gates, seed_verdict, seed_blocked, patched, trials))
+
+    if not seed_runs:
+        raise RunCancelled(f"run {ctx.run_id} was cancelled before verification started")
+
+    verdict, blocked = _combine_seed_runs(seed_runs)
+    # Report the first seed that did not pass, so a failure is never hidden by a
+    # passing seed; otherwise the first seed.
+    representative = next((run for run in seed_runs if run.verdict != "PASS"), seed_runs[0])
+    gates = representative.gates
+    patched = representative.patched
     category, failed_gates = classify_failure(gates, verdict, blocked)
     failure_evidence_ids = [
         str(item.get("evidence_id"))
@@ -657,6 +796,7 @@ def run_verification(
         and item.get("evidence_id")
     ]
 
+    seed_verdicts = [run.verdict for run in seed_runs]
     reason = {
         "PASS": "all mandatory gates passed with live evidence",
         "REJECT": "at least one mandatory gate failed",
@@ -666,11 +806,18 @@ def run_verification(
             else "the performance difference is within the noise band"
         ),
     }[verdict]
+    if len(seeds) > 1:
+        reason += f" (seeds {seeds}: {', '.join(seed_verdicts)})"
+        if verdict == "INCONCLUSIVE" and not blocked and len(set(seed_verdicts)) > 1:
+            reason = f"seeds disagreed (seeds {seeds}: {', '.join(seed_verdicts)})"
 
     return VerificationResult(
         status=verdict,
         gates=gates,
         reason=reason,
+        seed_count=len(seeds),
+        seeds=[run.seed for run in seed_runs],
+        seed_verdicts=seed_verdicts,
         blocked_by_fixture=blocked,
         failure_category=category,
         failed_gates=failed_gates,
@@ -690,6 +837,8 @@ __all__ = [
     "quality_gate",
     "performance_gate",
     "decide",
+    "aggregate_seed_verdicts",
+    "derive_seed_values",
     "_aggregate_trials",
     "_patched_trials",
     "_trial_summary",

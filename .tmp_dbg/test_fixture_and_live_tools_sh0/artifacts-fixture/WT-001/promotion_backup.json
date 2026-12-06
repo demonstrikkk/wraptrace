@@ -1,0 +1,12 @@
+{
+  "status": "committed",
+  "at": "2026-12-06T12:46:19+00:00",
+  "repo_root": "C:\\Users\\asus\\Downloads\\wraptrace\\.tmp_dbg\\test_fixture_and_live_tools_sh0\\repo-fixture",
+  "backup_dir": "C:\\Users\\asus\\Downloads\\wraptrace\\.tmp_dbg\\test_fixture_and_live_tools_sh0\\artifacts-fixture\\WT-001\\promotion_backup",
+  "files": {
+    "configs/train.yaml": {
+      "sha256": "3bab56c4e2e242b2ecfae407ec787191becd52611de5aa53e1c3c8a52fd66fbd",
+      "backup": "C:\\Users\\asus\\Downloads\\wraptrace\\.tmp_dbg\\test_fixture_and_live_tools_sh0\\artifacts-fixture\\WT-001\\promotion_backup\\configs\\train.yaml"
+    }
+  }
+}

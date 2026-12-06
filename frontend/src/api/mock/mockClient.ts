@@ -7,8 +7,18 @@ import type {
   ChatStreamHandlers,
   CreateRunPayload,
   HealthResponse,
+  MemoryCreatePayload,
+  MemoryEntry,
+  MemoryProjectsResponse,
+  MemorySearchParams,
+  MemorySearchResponse,
+  MemoryUpdatePayload,
   PatchLifecycleState,
   PickPathResponse,
+  PlanApprovalPayload,
+  RunMemoryRecord,
+  RunSettings,
+  RunSettingsResponse,
   RunSnapshot,
   RunSummary,
   TimelineEvent,
@@ -17,7 +27,12 @@ import type { RunProfilesResponse } from "../../types/profiles";
 import type { Report } from "../../types/report";
 import type { ToolCatalog } from "../../types/tools";
 import { TOOL_CATALOG } from "../../data/toolCatalog";
-import { ApiError, type RunEventHandlers, type WarpTraceClient } from "../client";
+import {
+  ApiError,
+  formatValidRange,
+  type RunEventHandlers,
+  type WarpTraceClient,
+} from "../client";
 import {
   buildMockReport,
   demoHealth,
@@ -424,6 +439,45 @@ function generateMarkdown(report: Report): string {
   ].join("\n");
 }
 
+// ---------------------------------------------------------------------------
+// Demo memory store, active project and run settings. In-memory only, with
+// the same validation rules the backend applies.
+// ---------------------------------------------------------------------------
+
+const mockMemory = new Map<string, MemoryEntry>();
+let mockMemorySeq = 0;
+let mockActiveProject: string | null = null;
+
+const MOCK_SETTING_RANGES: RunSettingsResponse["ranges"] = {
+  verification_seed_count: { ge: 1, le: 10 },
+  parallel_cap: { ge: 1, le: 16 },
+  budget_llm_calls: { ge: 1 },
+  budget_estimated_tokens: { ge: 1 },
+  budget_tool_calls: { ge: 1 },
+  budget_elapsed_s: { ge: 1 },
+  budget_sub_agents: { ge: 0 },
+  plan_approval_required: { type: "boolean" },
+};
+
+let mockSettings: RunSettings = {
+  verification_seed_count: 3,
+  parallel_cap: 4,
+  budget_llm_calls: 40,
+  budget_estimated_tokens: 200_000,
+  budget_tool_calls: 80,
+  budget_elapsed_s: 900,
+  budget_sub_agents: 6,
+  plan_approval_required: true,
+};
+
+function validMockMemory(entry: MemoryEntry): MemoryEntry {
+  if (!entry.content.trim()) throw new ApiError(422, "invalid memory entry: content must not be blank");
+  if (entry.category !== "user" && !entry.project_id) {
+    throw new ApiError(422, `invalid memory entry: category '${entry.category}' requires a project_id`);
+  }
+  return entry;
+}
+
 export const mockClient: WarpTraceClient = {
   kind: "mock",
   async getHealth(): Promise<HealthResponse> {
@@ -642,6 +696,162 @@ export const mockClient: WarpTraceClient = {
       bucket.delete(handlers);
       if (bucket.size === 0) listeners.delete(runId);
     };
+  },
+  async approvePlan(runId: string, decision: PlanApprovalPayload): Promise<RunSnapshot> {
+    await delay(120);
+    const snapshot = snapshots.get(runId);
+    if (!snapshot) throw new ApiError(404, `run ${runId} not found`);
+    if (
+      snapshot.status !== "awaiting_approval" ||
+      snapshot.approval_request?.kind !== "plan_approval"
+    ) {
+      throw new ApiError(409, `run ${runId} is not awaiting plan approval`);
+    }
+    const proposed = snapshot.approval_request.plan ?? snapshot.plan ?? null;
+    snapshot.plan = decision.edited_plan ? clone(decision.edited_plan) : proposed;
+    snapshot.status = decision.approved ? "running" : "completed";
+    snapshot.approval_request = null;
+    emitSnapshot(runId);
+    pushMockEvent(runId, "plan_gate", `plan ${decision.approved ? "approved" : "rejected"}`, {
+      kind: "plan",
+      plan: clone(snapshot.plan),
+      run_type: snapshot.run_type ?? "complex",
+    });
+    return clone(snapshot);
+  },
+  async cancelRun(runId: string): Promise<RunSnapshot> {
+    await delay(80);
+    const snapshot = snapshots.get(runId);
+    if (!snapshot) throw new ApiError(404, `run ${runId} not found`);
+    if (!["completed", "failed", "cancelled", "budget_exhausted"].includes(snapshot.status)) {
+      snapshot.status = "cancelled";
+      snapshot.finished_at = new Date().toISOString();
+      emitSnapshot(runId);
+    }
+    return clone(snapshot);
+  },
+  async searchMemory(params: MemorySearchParams = {}): Promise<MemorySearchResponse> {
+    await delay(60);
+    const needle = (params.q ?? "").trim().toLowerCase();
+    const entries = [...mockMemory.values()].filter(
+      (entry) =>
+        (!needle || entry.content.toLowerCase().includes(needle)) &&
+        (!params.project_id || entry.project_id === params.project_id) &&
+        (!params.category || entry.category === params.category),
+    );
+    const limited = params.limit ? entries.slice(0, params.limit) : entries;
+    return {
+      query: params.q ?? "",
+      entries: clone(limited),
+      scores: limited.map(() => 0),
+      total: limited.length,
+    };
+  },
+  async createMemory(payload: MemoryCreatePayload): Promise<MemoryEntry> {
+    await delay(60);
+    const entry = validMockMemory({
+      id: `mem-${++mockMemorySeq}`,
+      category: payload.category,
+      content: payload.content,
+      verification_status: payload.verification_status ?? "user_approved",
+      project_id: payload.project_id ?? null,
+      conditions: payload.conditions ?? {},
+      provenance: payload.provenance ?? {},
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+      last_used_at: null,
+    });
+    mockMemory.set(entry.id as string, entry);
+    return clone(entry);
+  },
+  async updateMemory(entryId: string, changes: MemoryUpdatePayload): Promise<MemoryEntry> {
+    await delay(60);
+    const current = mockMemory.get(entryId);
+    if (!current) throw new ApiError(404, `memory entry ${entryId} not found`);
+    if (Object.keys(changes).length === 0) throw new ApiError(422, "no fields to update");
+    const next = validMockMemory({
+      ...current,
+      ...changes,
+      project_id: changes.project_id === undefined ? current.project_id : changes.project_id,
+      conditions: changes.conditions ?? current.conditions,
+      provenance: changes.provenance ?? current.provenance,
+      updated_at: new Date().toISOString(),
+    });
+    mockMemory.set(entryId, next);
+    return clone(next);
+  },
+  async deleteMemory(entryId: string): Promise<{ id: string; deleted: boolean }> {
+    await delay(40);
+    if (!mockMemory.delete(entryId)) throw new ApiError(404, `memory entry ${entryId} not found`);
+    return { id: entryId, deleted: true };
+  },
+  async listProjects(): Promise<MemoryProjectsResponse> {
+    await delay(40);
+    const ids = new Set<string>();
+    for (const entry of mockMemory.values()) if (entry.project_id) ids.add(entry.project_id);
+    return {
+      projects: [...ids].map((id) => ({
+        id,
+        name: id,
+        root: null,
+        created_at: null,
+        last_seen_at: null,
+      })),
+      active_project: mockActiveProject,
+    };
+  },
+  async selectProject(projectId: string | null): Promise<{ active_project: string | null }> {
+    await delay(40);
+    mockActiveProject = projectId || null;
+    return { active_project: mockActiveProject };
+  },
+  async getRunMemory(runId: string): Promise<RunMemoryRecord> {
+    await delay(50);
+    const snapshot = snapshots.get(runId);
+    if (!snapshot) throw new ApiError(404, `run ${runId} not found`);
+    return {
+      run_id: runId,
+      active_project: snapshot.active_project ?? mockActiveProject,
+      memory_influence: clone(snapshot.memory_influence ?? null),
+      memory_retrieved_ids: [...(snapshot.memory_retrieved_ids ?? [])],
+      memory_written_ids: [...(snapshot.memory_written_ids ?? [])],
+      memory_included_ids: [...(snapshot.memory_included_ids ?? [])],
+    };
+  },
+  async getSettings(): Promise<RunSettingsResponse> {
+    await delay(40);
+    return { settings: { ...mockSettings }, ranges: clone(MOCK_SETTING_RANGES) };
+  },
+  async updateSettings(changes: Partial<RunSettings>): Promise<RunSettingsResponse> {
+    await delay(60);
+    const next = { ...mockSettings };
+    for (const [name, value] of Object.entries(changes)) {
+      if (!(name in MOCK_SETTING_RANGES)) {
+        throw new ApiError(422, `${name} is not editable`, name, {});
+      }
+      const key = name as keyof RunSettings;
+      const range = MOCK_SETTING_RANGES[key];
+      if (key === "plan_approval_required") {
+        if (typeof value !== "boolean") {
+          throw new ApiError(422, `${name} must be true or false (valid range: type boolean)`, name, range);
+        }
+        next.plan_approval_required = value;
+        continue;
+      }
+      const ge = typeof range.ge === "number" ? range.ge : -Infinity;
+      const le = typeof range.le === "number" ? range.le : Infinity;
+      if (typeof value !== "number" || !Number.isInteger(value) || value < ge || value > le) {
+        throw new ApiError(
+          422,
+          `${name}=${String(value)} is outside the valid range (valid range: ${formatValidRange(range)})`,
+          name,
+          range,
+        );
+      }
+      (next as Record<string, number | boolean>)[key] = value;
+    }
+    mockSettings = next;
+    return { settings: { ...mockSettings }, ranges: clone(MOCK_SETTING_RANGES) };
   },
   artifactUrl(): string {
     return "";

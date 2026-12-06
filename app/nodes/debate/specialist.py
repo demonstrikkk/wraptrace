@@ -23,6 +23,7 @@ from langchain_core.tools import BaseTool, StructuredTool
 from langgraph.prebuilt import create_react_agent
 from langgraph.runtime import Runtime
 
+from app.context.run import build_prompt_context
 from app.graph.context import RunContext
 from app.graph.state import WarpTraceState
 from app.models.errors import BudgetExhausted
@@ -294,6 +295,14 @@ def run_specialist(state: WarpTraceState, runtime: Runtime[RunContext]) -> dict[
         observations=observations,
         round_number=1,
     )
+    included_memory_ids: list[str] = []
+    try:
+        context_text, included_memory_ids = build_prompt_context(ctx, state)
+    except Exception as exc:  # noqa: BLE001 - context assembly is an aid, never a failure
+        context_text = ""
+        errors.append({"node": "specialist", "agent": role, "error": f"context assembly failed: {exc}"})
+    if context_text.strip():
+        user = f"{user}\n\nASSEMBLED REPOSITORY AND MEMORY CONTEXT (redacted, relevance-trimmed)\n{context_text}"
     agent = create_react_agent(
         model=model,
         tools=tools,
@@ -367,6 +376,7 @@ def run_specialist(state: WarpTraceState, runtime: Runtime[RunContext]) -> dict[
         "tool_events": tool_events,
         "errors": errors,
         "evidence_refs": ctx.ledger.all(),
+        "context_included_memory_ids": included_memory_ids,
     }
 
 

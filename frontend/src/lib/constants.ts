@@ -125,6 +125,7 @@ export const NAV_GROUPS = [
       { to: "/overview", label: "Overview", end: true },
       { to: "/investigations", label: "Investigations" },
       { to: "/history", label: "Historical intelligence" },
+      { to: "/memory", label: "Memory" },
     ],
   },
   {
@@ -147,6 +148,8 @@ export const RUN_STATUS_FILTERS = [
   "awaiting_approval",
   "completed",
   "failed",
+  "cancelled",
+  "budget_exhausted",
 ] as const;
 
 export const VERDICT_FILTERS = ["all", "PASS", "REJECT", "INCONCLUSIVE"] as const;

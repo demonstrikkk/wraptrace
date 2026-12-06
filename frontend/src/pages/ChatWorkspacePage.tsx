@@ -10,6 +10,7 @@ import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { ChatConversation } from "../components/chat/ChatConversation";
 import { ComposeInvestigationDialog } from "../components/investigations/ComposeInvestigationDialog";
 import { ApprovalDialog } from "../components/report/ApprovalDialog";
+import { CancelRunButton } from "../components/investigation/adaptive/CancelRunButton";
 import { Badge } from "../components/ui/Badge";
 import { Button } from "../components/ui/Button";
 import { RetroAiChat } from "../components/ui/retro-ai-chat";
@@ -147,6 +148,7 @@ export function ChatWorkspacePage() {
           </span>
           {runId ? (
             <>
+              <CancelRunButton runId={runId} status={snapshot?.status} size="xs" />
               <Button
                 size="icon-sm"
                 variant="ghost"
@@ -270,7 +272,7 @@ export function ChatWorkspacePage() {
         seedText={seedText}
       />
 
-      {approvalMode && runId ? (
+      {approvalMode && runId && snapshot?.approval_request?.kind !== "plan_approval" ? (
         <ApprovalDialog
           runId={runId}
           open={Boolean(approvalMode)}

@@ -6,7 +6,9 @@ export type RunStatus =
   | "running"
   | "awaiting_approval"
   | "completed"
-  | "failed";
+  | "failed"
+  | "cancelled"
+  | "budget_exhausted";
 
 export interface LayerModes {
   run_mode: RunMode;
@@ -140,8 +142,15 @@ export interface ApprovalVerificationSummary {
   blocked_by_fixture?: boolean | null;
 }
 
+export type ApprovalRequestKind = "plan_approval" | "patch_approval";
+
 export interface ApprovalRequest {
   run_id: string;
+  /** Absent on runs that predate plan approval; treat as `patch_approval`. */
+  kind?: ApprovalRequestKind | string;
+  /** Proposed plan carried by a `plan_approval` request. */
+  plan?: Plan | null;
+  run_type?: RunType | string | null;
   diff: string;
   changed_existing_files: string[];
   rationale: string;
@@ -311,6 +320,198 @@ export interface RunSnapshot {
   metrics?: MetricsSnapshot | null;
   persisted?: boolean;
   parent_run_id: string | null;
+  plan?: Plan | null;
+  plan_revisions?: PlanRevision[];
+  run_type?: RunType | string | null;
+  agents?: AgentLifecycle[];
+  agent_aggregate?: AgentAggregate | null;
+  hypotheses?: HypothesisRecord[];
+  memory_influence?: MemoryInfluence | null;
+  memory_retrieved_ids?: string[];
+  memory_included_ids?: string[];
+  memory_written_ids?: string[];
+  active_project?: string | null;
+}
+
+// ---------------------------------------------------------------------------
+// Adaptive intelligence: plan, agents, hypotheses, memory, settings.
+// ---------------------------------------------------------------------------
+
+export type RunType = "simple" | "complex";
+
+export interface PlanStep {
+  id: string;
+  description: string;
+  assigned_agent: string;
+  capability: string;
+}
+
+export interface Plan {
+  steps: PlanStep[];
+  requires_patch: boolean;
+  requires_verification: boolean;
+  specialist_count: number;
+}
+
+export interface PlanRevision {
+  previous_plan: Plan;
+  reason: string;
+  revised_at: string;
+}
+
+export type AgentStatus = "running" | "completed" | "failed" | "timed_out" | "cancelled" | string;
+
+export interface AgentLifecycle {
+  agent_id: string;
+  agent_name: string;
+  spawned_reason: string;
+  spawned_by: string;
+  objective: string;
+  tools: string[];
+  depth: number;
+  discoveries: string[];
+  usefulness: string | null;
+  end_reason: string | null;
+  status: AgentStatus;
+  [field: string]: unknown;
+}
+
+/** Aggregated finding as emitted by `aggregate_results` (raw Agent_Results carry plain strings). */
+export interface AgentFinding {
+  finding: string;
+  agent_name?: string;
+  agent_id?: string | null;
+  evidence_refs?: string[];
+}
+
+export interface AgentResult {
+  agent_name: string;
+  agent_id?: string | null;
+  depth?: number;
+  status: string;
+  findings: (string | AgentFinding)[];
+  evidence_refs: string[];
+  memory_candidates?: Record<string, unknown>[];
+  capability_gap?: string | null;
+  [field: string]: unknown;
+}
+
+export interface AgentAggregate {
+  results: AgentResult[];
+  invalid_results: Record<string, unknown>[];
+  failed_agents: Record<string, unknown>[];
+  conflicts: Record<string, unknown>[];
+}
+
+export type HypothesisStatus = "proposed" | "confirmed" | "failed" | "unresolved";
+
+export interface HypothesisRecord {
+  id: string;
+  content: string;
+  run_id: string;
+  status: HypothesisStatus | string;
+  evidence_refs: string[];
+  conditions: Record<string, unknown>;
+  verdict: string | null;
+  [field: string]: unknown;
+}
+
+export interface MemoryInfluence {
+  run_id?: string;
+  project_id?: string | null;
+  notice?: string | null;
+  entries: Record<string, unknown>[];
+  retrieved_ids: string[];
+  written_ids: string[];
+  [field: string]: unknown;
+}
+
+export type MemoryCategory = "user" | "project" | "engineering" | "investigation_history";
+export type MemoryVerificationStatus = "user_approved" | "observed" | "verified" | "failed";
+
+export interface MemoryEntry {
+  id: string | null;
+  category: MemoryCategory;
+  content: string;
+  verification_status: MemoryVerificationStatus;
+  project_id: string | null;
+  conditions: Record<string, unknown>;
+  provenance: Record<string, unknown>;
+  created_at: string | null;
+  updated_at: string | null;
+  last_used_at: string | null;
+}
+
+export interface MemorySearchParams {
+  q?: string;
+  project_id?: string | null;
+  category?: MemoryCategory | null;
+  scoped?: boolean;
+  limit?: number;
+}
+
+export interface MemorySearchResponse {
+  query: string;
+  entries: MemoryEntry[];
+  scores: number[];
+  total: number;
+}
+
+export interface MemoryCreatePayload {
+  category: MemoryCategory;
+  content: string;
+  verification_status?: MemoryVerificationStatus;
+  project_id?: string | null;
+  conditions?: Record<string, unknown>;
+  provenance?: Record<string, unknown>;
+}
+
+export type MemoryUpdatePayload = Partial<MemoryCreatePayload>;
+
+export interface MemoryProject {
+  id: string;
+  name: string;
+  root: string | null;
+  created_at: string | null;
+  last_seen_at: string | null;
+}
+
+export interface MemoryProjectsResponse {
+  projects: MemoryProject[];
+  active_project: string | null;
+}
+
+export interface RunMemoryRecord {
+  run_id: string;
+  active_project: string | null;
+  memory_influence: MemoryInfluence | null;
+  memory_retrieved_ids: string[];
+  memory_written_ids: string[];
+  memory_included_ids: string[];
+}
+
+export interface PlanApprovalPayload {
+  approved: boolean;
+  approver?: string;
+  comment?: string;
+  edited_plan?: Plan | null;
+  edits?: unknown[];
+}
+
+export interface RunSettings {
+  verification_seed_count: number;
+  parallel_cap: number;
+  budget_llm_calls: number;
+  budget_estimated_tokens: number;
+  budget_tool_calls: number;
+  budget_elapsed_s: number;
+  budget_sub_agents: number;
+  plan_approval_required: boolean;
+}
+
+export interface RunSettingsResponse {
+  settings: RunSettings;
+  ranges: Record<keyof RunSettings, Record<string, unknown>>;
 }
 
 export interface HistoricalCorpusIncident {

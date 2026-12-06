@@ -1,0 +1,7 @@
+batch_size: 512
+hidden_dim: 256
+learning_rate: 0.0003
+max_steps: 40
+num_workers: 4
+pin_memory: false
+precision: fp32

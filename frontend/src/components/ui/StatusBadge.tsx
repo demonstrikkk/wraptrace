@@ -17,6 +17,7 @@ const RUN_LABELS: Record<string, string> = {
   failed: "Failed",
   cancelled: "Cancelled",
   canceled: "Cancelled",
+  budget_exhausted: "Budget exhausted",
 };
 
 export function RunStatusBadge({ status, className }: { status: string; className?: string }) {

@@ -1,0 +1,25 @@
+{
+  "steps": 1,
+  "samples_per_second": 8695.11,
+  "median_step_time_ms": 58.884,
+  "dataloader_wait_ms": 35.2,
+  "compute_ms": 22.944,
+  "peak_vram_mb": 2176.0,
+  "loss": [
+    2.55943
+  ],
+  "grad_norm": [
+    1.02758
+  ],
+  "val_loss": 2.40468,
+  "val_accuracy": 0.5515,
+  "config": {
+    "batch_size": 512,
+    "num_workers": 4,
+    "hidden_dim": 256,
+    "learning_rate": 0.0003,
+    "pin_memory": false,
+    "precision": "fp32"
+  },
+  "wall_time_s": 0.0
+}

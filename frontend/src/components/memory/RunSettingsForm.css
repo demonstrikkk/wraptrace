@@ -1,0 +1,21 @@
+.run-settings__input[aria-invalid="true"] {
+  border-color: rgba(214, 106, 84, 0.7);
+}
+
+.run-settings__checkbox {
+  height: 0.875rem;
+  width: 0.875rem;
+  accent-color: currentColor;
+  transition: box-shadow 150ms ease;
+}
+
+.run-settings__checkbox:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .run-settings__checkbox {
+    transition: none;
+  }
+}

@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
 from langchain_core.tools import BaseTool, StructuredTool
 from pydantic import BaseModel
@@ -18,7 +18,14 @@ from pydantic import BaseModel
 from app.config.providers import LayerMode, ProviderModes
 from app.config.settings import Settings
 from app.evidence.artifacts import FileArtifactStore
+from app.models.errors import PolicyViolation
 from app.tools.policy import PathPolicy
+
+
+class CapabilityRegistryLike(Protocol):
+    """Structural type for ``app.orchestration.registry.CapabilityRegistry``."""
+
+    def tool_allowed(self, agent_name: str, tool: str) -> bool: ...
 
 
 @dataclass
@@ -57,8 +64,22 @@ class ToolSpec:
 
 
 class ToolRegistry:
-    def __init__(self) -> None:
+    def __init__(self, capability_registry: CapabilityRegistryLike | None = None) -> None:
         self._specs: dict[str, ToolSpec] = {}
+        # Optional per-agent guard. When unset, behaviour is exactly as before.
+        self.capability_registry: CapabilityRegistryLike | None = capability_registry
+
+    def set_capability_registry(self, capability_registry: CapabilityRegistryLike | None) -> None:
+        self.capability_registry = capability_registry
+
+    def _guard_allows(self, agent_id: str, name: str) -> bool:
+        guard = self.capability_registry
+        return guard is None or guard.tool_allowed(agent_id, name)
+
+    def check_tool_allowed(self, agent_id: str, name: str) -> None:
+        """Raise ``PolicyViolation`` if the capability registry denies ``name`` to ``agent_id``."""
+        if not self._guard_allows(agent_id, name):
+            raise PolicyViolation(f"agent {agent_id!r} is not permitted to use tool {name!r}")
 
     def add(
         self,
@@ -134,13 +155,27 @@ class ToolRegistry:
         return self._specs[name]
 
     def for_agent(self, agent_id: str) -> list[BaseTool]:
-        return [spec.tool for spec in self._specs.values() if agent_id in spec.agents]
+        return [
+            spec.tool
+            for spec in self._specs.values()
+            if agent_id in spec.agents and self._guard_allows(agent_id, spec.name)
+        ]
 
     def allowed_names(self, agent_id: str) -> list[str]:
-        return sorted(spec.name for spec in self._specs.values() if agent_id in spec.agents)
+        return sorted(
+            spec.name
+            for spec in self._specs.values()
+            if agent_id in spec.agents and self._guard_allows(agent_id, spec.name)
+        )
 
     def invoke(self, name: str, **kwargs: Any) -> dict[str, Any]:
         spec = self.get(name)
+        return spec.fn(**kwargs)
+
+    def invoke_as(self, agent_id: str, name: str, **kwargs: Any) -> dict[str, Any]:
+        """Dispatch ``name`` on behalf of ``agent_id``, enforcing the capability guard."""
+        spec = self.get(name)
+        self.check_tool_allowed(agent_id, name)
         return spec.fn(**kwargs)
 
     def describe(self) -> list[dict[str, Any]]:
@@ -160,12 +195,14 @@ class ToolRegistry:
         ]
 
 
-def build_tool_registry(deps: ToolDeps) -> ToolRegistry:
+def build_tool_registry(
+    deps: ToolDeps, capability_registry: CapabilityRegistryLike | None = None
+) -> ToolRegistry:
     from app.tools.git_tools import register_git_tools
     from app.tools.gpu_tools import register_gpu_tools
     from app.tools.training_tools import register_training_tools
 
-    registry = ToolRegistry()
+    registry = ToolRegistry(capability_registry=capability_registry)
     register_git_tools(registry, deps)
     register_gpu_tools(registry, deps)
     register_training_tools(registry, deps)

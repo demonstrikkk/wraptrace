@@ -12,6 +12,7 @@ from typing import Any
 from langgraph.graph import END, START, StateGraph
 
 from app.graph.context import RunContext
+from app.graph.guard import add_guarded_node
 from app.graph.state import WarpTraceState
 from app.nodes.apply import apply_patch
 from app.nodes.approval import after_approval, approval_gate
@@ -22,7 +23,16 @@ from app.nodes.extract import extract_incident
 from app.nodes.history import retrieve_history
 from app.nodes.intake import intake
 from app.nodes.logs import analyze_logs
+from app.nodes.delegate import delegate_specialists
 from app.nodes.patch import patch_proposal
+from app.nodes.plan import (
+    after_plan_gate,
+    after_replan,
+    after_replan_check,
+    plan_gate,
+    replan,
+    replan_check,
+)
 from app.nodes.preprocess import preprocess_logs
 from app.nodes.promote import promote_patch
 from app.nodes.recommend import human_review, recommend
@@ -61,33 +71,38 @@ def after_apply(state: WarpTraceState) -> str:
 def build_graph(checkpointer: Any = None):
     graph = StateGraph(WarpTraceState, context_schema=RunContext)
 
-    graph.add_node("intake", intake)
-    graph.add_node("preprocess_logs", preprocess_logs)
-    graph.add_node("extract_incident", extract_incident)
-    graph.add_node("classify_incident", classify_incident)
-    graph.add_node("route_incident", route_incident)
-    graph.add_node("retrieve_history", retrieve_history)
-    graph.add_node("reproduce_incident", reproduce_incident)
-    graph.add_node("gpu_diagnostics", gpu_diagnostics)
-    graph.add_node("training_diagnostics", training_diagnostics)
-    graph.add_node("source_inspection", source_inspection)
-    graph.add_node("analyze_logs", analyze_logs)
+    add_guarded_node(graph, "intake", intake)
+    add_guarded_node(graph, "preprocess_logs", preprocess_logs)
+    add_guarded_node(graph, "extract_incident", extract_incident)
+    add_guarded_node(graph, "classify_incident", classify_incident)
+    add_guarded_node(graph, "plan_gate", plan_gate)
+    add_guarded_node(graph, "route_incident", route_incident)
+    add_guarded_node(graph, "retrieve_history", retrieve_history)
+    add_guarded_node(graph, "reproduce_incident", reproduce_incident)
+    add_guarded_node(graph, "gpu_diagnostics", gpu_diagnostics)
+    add_guarded_node(graph, "training_diagnostics", training_diagnostics)
+    add_guarded_node(graph, "source_inspection", source_inspection)
+    add_guarded_node(graph, "analyze_logs", analyze_logs)
     graph.add_node("investigation_debate", build_debate_graph())
-    graph.add_node("recommend", recommend)
-    graph.add_node("human_review", human_review)
-    graph.add_node("patch_proposal", patch_proposal)
-    graph.add_node("apply_patch", apply_patch)
-    graph.add_node("verify", verify)
-    graph.add_node("approval_gate", approval_gate)
-    graph.add_node("promote_patch", promote_patch)
-    graph.add_node("retry_prepare", retry_prepare)
-    graph.add_node("final_report", final_report)
+    add_guarded_node(graph, "delegate_specialists", delegate_specialists)
+    add_guarded_node(graph, "replan_check", replan_check)
+    add_guarded_node(graph, "replan", replan)
+    add_guarded_node(graph, "recommend", recommend)
+    add_guarded_node(graph, "human_review", human_review)
+    add_guarded_node(graph, "patch_proposal", patch_proposal)
+    add_guarded_node(graph, "apply_patch", apply_patch)
+    add_guarded_node(graph, "verify", verify)
+    add_guarded_node(graph, "approval_gate", approval_gate)
+    add_guarded_node(graph, "promote_patch", promote_patch)
+    add_guarded_node(graph, "retry_prepare", retry_prepare)
+    add_guarded_node(graph, "final_report", final_report)
 
     graph.add_edge(START, "intake")
     graph.add_conditional_edges("intake", after_intake, ["preprocess_logs", "final_report"])
     graph.add_edge("preprocess_logs", "extract_incident")
     graph.add_edge("extract_incident", "classify_incident")
-    graph.add_edge("classify_incident", "route_incident")
+    graph.add_edge("classify_incident", "plan_gate")
+    graph.add_conditional_edges("plan_gate", after_plan_gate, ["route_incident", "final_report"])
 
     graph.add_conditional_edges(
         "route_incident",
@@ -97,7 +112,10 @@ def build_graph(checkpointer: Any = None):
     graph.add_edge(DIAGNOSTIC_NODES, "investigation_debate")
     graph.add_edge("human_review", "final_report")
 
-    graph.add_edge("investigation_debate", "recommend")
+    graph.add_edge("investigation_debate", "delegate_specialists")
+    graph.add_edge("delegate_specialists", "replan_check")
+    graph.add_conditional_edges("replan_check", after_replan_check, ["replan", "recommend"])
+    graph.add_conditional_edges("replan", after_replan, ["recommend", "final_report"])
     graph.add_conditional_edges("recommend", after_recommend, ["patch_proposal", "final_report"])
     graph.add_conditional_edges("patch_proposal", after_patch, ["apply_patch", "final_report"])
     graph.add_conditional_edges("apply_patch", after_apply, ["verify", "final_report"])

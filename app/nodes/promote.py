@@ -48,7 +48,12 @@ def _transition(
             expected=expected,
             details=details,
         )
-    except PatchLifecycleError:
+    except PatchLifecycleError as exc:
+        ctx.emit(
+            "promote_patch",
+            f"patch lifecycle transition failed: {exc}",
+            lifecycle_error=True,
+        )
         return None
     return str(record["state"])
 
@@ -394,10 +399,20 @@ def promote_patch(state: WarpTraceState, runtime: Runtime[RunContext]) -> dict[s
         mode=result.get("mode"),
         lifecycle_state=lifecycle_state,
     )
+    lifecycle_errors: list[dict[str, Any]] = []
+    if lifecycle_state != PatchLifecycleState.PROMOTED.value:
+        # The repository is already changed; say plainly that the lifecycle record is not.
+        lifecycle_errors.append(
+            {
+                "node": "promote_patch",
+                "error": "patch was promoted but the lifecycle could not record PROMOTED",
+            }
+        )
     return {
         "promoted_to_repo": True,
         "promotion_result": result,
         "promotion_validation": result.get("validation") or {},
+        **({"errors": lifecycle_errors} if lifecycle_errors else {}),
         "patch_lifecycle_state": lifecycle_state,
         "current_node": "promote_patch",
         **evidence_snapshot(ctx),
