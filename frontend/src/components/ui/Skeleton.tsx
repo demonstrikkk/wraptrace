@@ -19,7 +19,7 @@ export function SkeletonRows({ rows = 4, className }: { rows?: number; className
 
 export function SkeletonTable({ rows = 5 }: { rows?: number }) {
   return (
-    <div className="divide-y divide-graphite-700/60">
+    <div className="divide-y divide-graphite-700">
       {Array.from({ length: rows }).map((_, index) => (
         <div key={index} className="flex items-center gap-4 px-4 py-3.5">
           <Skeleton className="h-3.5 w-24" />

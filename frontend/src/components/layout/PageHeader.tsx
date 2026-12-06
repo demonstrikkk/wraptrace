@@ -40,7 +40,7 @@ export function PageHeader({
           {eyebrow ? (
             <div className="mb-2.5 flex items-center gap-3">
               <div className="command-eyebrow">{eyebrow}</div>
-              <span className="h-px min-w-8 flex-1 bg-gradient-to-r from-brass-500/25 to-transparent" />
+              <span className="h-px min-w-8 flex-1 bg-graphite-700" />
             </div>
           ) : null}
           <h1 className="text-balance text-2xl font-semibold leading-[1.08] tracking-[-0.035em] text-ivory-50 sm:text-[1.8rem] lg:text-[2.15rem]">
@@ -56,7 +56,7 @@ export function PageHeader({
       </div>
 
       {meta ? (
-        <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-graphite-700/50 pt-3">
+        <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-graphite-700 pt-3">
           {meta}
         </div>
       ) : null}

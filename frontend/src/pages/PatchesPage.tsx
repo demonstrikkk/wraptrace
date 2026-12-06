@@ -182,7 +182,7 @@ export function PatchesPage() {
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[52rem] border-collapse text-left">
                   <thead>
-                    <tr className="border-b border-graphite-700/70 text-2xs uppercase tracking-[0.1em] text-ivory-600">
+                    <tr className="border-b border-graphite-700 text-2xs uppercase tracking-[0.1em] text-ivory-600">
                       <th className="px-4 py-2.5 font-medium">Run</th>
                       <th className="px-4 py-2.5 font-medium">Status</th>
                       <th className="px-4 py-2.5 font-medium">Files</th>
@@ -193,7 +193,7 @@ export function PatchesPage() {
                       <th className="px-4 py-2.5 font-medium">Recorded</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-graphite-700/50">
+                  <tbody className="divide-y divide-graphite-700">
                     {history.map((snapshot) => {
                       const patch = snapshot.final_report?.patch;
                       const verification =
@@ -211,7 +211,7 @@ export function PatchesPage() {
                       const promotion = patch?.promotion ?? null;
                       const promoted = Boolean(patch?.promoted);
                       return (
-                        <tr key={snapshot.run_id} className="group hover:bg-graphite-850/50">
+                        <tr key={snapshot.run_id} className="group hover:bg-graphite-850">
                           <td className="px-4 py-3">
                             <Link
                               to={`/patches/${encodeURIComponent(snapshot.run_id)}`}

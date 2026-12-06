@@ -32,7 +32,7 @@ export function RunTable({
     <div className="overflow-x-auto">
       <table className="w-full min-w-[42rem] border-collapse text-left">
         <thead>
-          <tr className="border-b border-graphite-700/70 text-2xs uppercase tracking-[0.12em] text-ivory-600">
+          <tr className="border-b border-graphite-700 text-2xs uppercase tracking-[0.12em] text-ivory-600">
             <th className="px-4 py-2.5 font-medium">Run</th>
             <th className="px-4 py-2.5 font-medium">Status</th>
             <th className="px-4 py-2.5 font-medium">Mode</th>
@@ -41,11 +41,11 @@ export function RunTable({
             <th className="px-4 py-2.5" />
           </tr>
         </thead>
-        <tbody className="divide-y divide-graphite-700/50">
+        <tbody className="divide-y divide-graphite-700">
           {runs.map((run) => (
             <tr
               key={run.run_id}
-              className="table-row-accent group transition-colors hover:bg-graphite-850/50"
+              className="table-row-accent group transition-colors hover:bg-graphite-850"
             >
               <td className="px-4 py-3">
                 <Link

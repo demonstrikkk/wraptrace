@@ -47,7 +47,7 @@ export function DiffViewer({
 
   return (
     <div className={cn("overflow-hidden rounded-sm border border-graphite-700", className)}>
-      <div className="flex flex-wrap items-center gap-3 border-b border-graphite-700 bg-graphite-925/80 px-3 py-2">
+      <div className="flex flex-wrap items-center gap-3 border-b border-graphite-700 bg-graphite-925 px-3 py-2">
         <span className="inline-flex items-center gap-1.5 text-2xs font-medium text-ivory-300">
           <FileCode2 className="h-3.5 w-3.5 text-ivory-500" />
           {files.length} {files.length === 1 ? "file" : "files"}
@@ -58,8 +58,8 @@ export function DiffViewer({
       </div>
       <div className="overflow-auto scroll-area" style={{ maxHeight }}>
         {files.map((file) => (
-          <div key={`${file.path}-${file.lines[0]?.lineNumber ?? 0}`} className="border-b border-graphite-700/60 last:border-b-0">
-            <div className="sticky top-0 z-10 flex items-center gap-2 border-b border-graphite-700/60 bg-graphite-850/95 px-3 py-1.5 backdrop-blur-sm">
+          <div key={`${file.path}-${file.lines[0]?.lineNumber ?? 0}`} className="border-b border-graphite-700 last:border-b-0">
+            <div className="sticky top-0 z-10 flex items-center gap-2 border-b border-graphite-700 bg-graphite-850 px-3 py-1.5">
               <FileCode2 className="h-3.5 w-3.5 text-ivory-500" />
               <span className="mono truncate text-[12px] text-ivory-200">{file.path}</span>
               <span className="mono ml-auto text-[11px] text-sage-300">+{file.additions}</span>

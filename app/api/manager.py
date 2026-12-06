@@ -130,6 +130,7 @@ class RunSession:
     finished_at: str | None = None
     lifecycle_store: PatchLifecycleStore | None = None
     lock: threading.Lock = field(default_factory=threading.Lock)
+    parent_run_id: str | None = None
 
     def set_status(self, status: RunStatus, *, error: str | None = None) -> None:
         with self.lock:
@@ -154,6 +155,7 @@ class RunSession:
                 "created_at": self.created_at,
                 "finished_at": self.finished_at,
                 "error": self.error,
+                "parent_run_id": self.parent_run_id,
                 "approval_request": self.approval_request,
                 "approval_decision": self.approval_decision,
                 "final_report": self.final_report,
@@ -198,6 +200,7 @@ class RunManager:
 
     # -- lifecycle --------------------------------------------------------
     def create(self, payload: dict[str, Any]) -> RunSession:
+        parent = payload.pop("parent_run_id", None)
         request = RunRequest.from_incident(payload, self.settings)
 
         with self._lock:
@@ -250,6 +253,7 @@ class RunManager:
             orchestrator_id=request.orchestrator,
             lifecycle_store=self.lifecycle,
         )
+        session.parent_run_id = parent if isinstance(parent, str) and parent else None
 
         with self._lock:
             self._sessions[request.run_id] = session
@@ -368,6 +372,7 @@ class RunManager:
             "run_mode": report.get("run_mode"),
             "tools_mode": request.get("tools_mode")
             or ((report.get("layer_modes") or {}).get("tools")),
+            "parent_run_id": session.get("parent_run_id"),
             "verdict": verification.get("status"),
             "verification_status": verification.get("status"),
             "patch_proposed": bool(patch.get("proposed")),
@@ -401,6 +406,7 @@ class RunManager:
             "orchestrator": session.orchestrator_id,
             "run_mode": session.context.modes.run_mode,
             "tools_mode": session.context.modes.tools.value,
+            "parent_run_id": session.parent_run_id,
             "verdict": verification.get("status"),
             "verification_status": verification.get("status"),
             "patch_proposed": bool(patch.get("proposed") or approval),
@@ -456,6 +462,7 @@ class RunManager:
             "created_at": session.get("created_at"),
             "finished_at": report.get("generated_at"),
             "error": session.get("error"),
+            "parent_run_id": session.get("parent_run_id"),
             "approval_request": None,
             "approval_decision": session.get("approval_decision"),
             "final_report": report,
@@ -764,6 +771,7 @@ class RunManager:
                 "existing_script_paths": chosen_scripts,
                 "training_command": cmd,
                 "tools_mode": "live",
+                "parent_run_id": turn.run_id,
             }
 
         def _run_live_pipeline(

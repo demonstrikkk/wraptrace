@@ -344,7 +344,7 @@ export function PatchDetailPage() {
                             {validation.attempts.map((attempt, index) => (
                               <li
                                 key={index}
-                                className="rounded-xs border border-graphite-700 bg-graphite-925/60 px-2 py-1.5"
+                                className="rounded-xs border border-graphite-700 bg-graphite-925 px-2 py-1.5"
                               >
                                 <div className="flex items-center gap-2 text-[11px]">
                                   <Badge tone={attempt.returncode === 0 ? "sage" : "rust"} mono>

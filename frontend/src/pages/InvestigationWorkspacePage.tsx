@@ -16,10 +16,14 @@ import {
   ScrollText,
   ShieldCheck,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useDataMode } from "../data/DataModeProvider";
+import { loadRunArtifacts } from "../data/RunStore";
 import { useRun } from "../hooks/useRun";
+import { holdInspectorExpanded } from "../state/inspectorStore";
+import { artifactEntryId, groupArtifacts } from "../genui/groupArtifacts";
+import { ArtifactRenderer } from "../components/artifacts/ArtifactRenderer";
 import { useRunProfiles } from "../hooks/useRunProfiles";
 import { isVerification } from "../components/report/VerificationGates";
 import {
@@ -48,6 +52,7 @@ import { Badge } from "../components/ui/Badge";
 import { Button } from "../components/ui/Button";
 import { Callout } from "../components/ui/Callout";
 import { AnimatedMeter, CommandPage, Reveal } from "../components/ui/CommandKit";
+import { CollapsibleText } from "../components/ui/CollapsibleText";
 import { CopyButton } from "../components/ui/CopyButton";
 import { DefinitionList } from "../components/ui/DefinitionList";
 import { EmptyState, Panel, PanelHeader } from "../components/ui/Panel";
@@ -70,6 +75,63 @@ type ReportTab =
   | "history"
   | "profiling";
 
+/** One-line summary of long incident text for the page header. */
+function summarize(text: string | null | undefined, max = 240): string {
+  const flat = (text ?? "").replace(/\s+/g, " ").trim();
+  return flat.length > max ? `${flat.slice(0, max).trimEnd()}…` : flat;
+}
+
+/** Report arrays can be missing on real runs; treat anything else as empty. */
+function list<T>(value: readonly T[] | null | undefined): readonly T[] {
+  return Array.isArray(value) ? value : [];
+}
+
+const LIST_PREVIEW = 5;
+
+/** Bulleted list of report strings: each item clamped, long lists folded. */
+function ClampedList({
+  items,
+  dotClassName,
+  empty,
+}: {
+  items: readonly string[];
+  dotClassName: string;
+  empty: string;
+}) {
+  const [showAll, setShowAll] = useState(false);
+  if (items.length === 0) {
+    return <p className="text-[11px] text-ivory-600">{empty}</p>;
+  }
+  const shown = showAll ? items : items.slice(0, LIST_PREVIEW);
+  return (
+    <div>
+      <ul className="space-y-1.5 text-[11px] leading-relaxed text-ivory-400">
+        {shown.map((item, index) => (
+          <li key={index} className="flex gap-1.5">
+            <span className={`mt-1.5 h-1 w-1 shrink-0 rounded-full ${dotClassName}`} />
+            <CollapsibleText text={String(item ?? "")} maxChars={220} maxLines={3} />
+          </li>
+        ))}
+      </ul>
+      {items.length > LIST_PREVIEW ? (
+        <button
+          type="button"
+          onClick={() => setShowAll((value) => !value)}
+          aria-expanded={showAll}
+          className="mt-1.5 text-[11px] text-brass-200 hover:text-brass-100"
+        >
+          {showAll ? "Show fewer" : `Show all ${items.length}`}
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
+function artifactGroupLabel(type: string, invalid: boolean): string {
+  if (invalid) return "Invalid artifacts";
+  return humanize(type);
+}
+
 export function InvestigationWorkspacePage() {
   const { runId } = useParams<{ runId: string }>();
   const run = useRun(runId);
@@ -90,7 +152,7 @@ export function InvestigationWorkspacePage() {
 
   const elapsed = useMemo(() => {
     if (!snapshot?.created_at || !snapshot.finished_at) {
-      return report?.metrics.metrics.elapsed_s ?? null;
+      return report?.metrics?.metrics?.elapsed_s ?? null;
     }
     const start = new Date(snapshot.created_at).getTime();
     const end = new Date(snapshot.finished_at).getTime();
@@ -98,7 +160,29 @@ export function InvestigationWorkspacePage() {
     return Math.max(0, (end - start) / 1000);
   }, [snapshot, report]);
 
-  const budgets = snapshot?.budgets ?? report?.metrics.budgets ?? null;
+  const budgets = snapshot?.budgets ?? report?.metrics?.budgets ?? null;
+
+  // Req 16.1: the Context_Inspector is expanded while this page is mounted.
+  // The hold is released on unmount and never touches the stored preference.
+  useEffect(() => holdInspectorExpanded(), []);
+
+  // Archived artifacts load once per run into the shared RunStore entry.
+  useEffect(() => {
+    if (!runId || run.artifactsLoaded) return;
+    loadRunArtifacts(runId, client).catch(() => {
+      /* Archive unavailable: artifacts streamed over SSE still appear. */
+    });
+  }, [runId, client, run.artifactsLoaded]);
+
+  const artifactGroups = useMemo(() => groupArtifacts(run.artifacts), [run.artifacts]);
+  const artifactCount = artifactGroups.reduce((total, group) => total + group.entries.length, 0);
+
+  const evidence = list(report?.evidence);
+  const hypotheses = list(report?.hypotheses);
+  const dissent = list(report?.diagnosis?.dissent);
+  const missingEvidence = list(report?.diagnosis?.missing_evidence);
+  const experiments = list(report?.experiments);
+  const recommendations = list(report?.recommendations);
 
   if (!runId) {
     return <ErrorState message="No run identifier was provided." />;
@@ -117,17 +201,17 @@ export function InvestigationWorkspacePage() {
 
   const tabs = [
     { value: "diagnosis" as const, label: "Diagnosis" },
-    { value: "evidence" as const, label: "Evidence", count: report?.evidence.length ?? 0 },
-    { value: "hypotheses" as const, label: "Hypotheses", count: report?.hypotheses.length ?? 0 },
+    { value: "evidence" as const, label: "Evidence", count: evidence.length },
+    { value: "hypotheses" as const, label: "Hypotheses", count: hypotheses.length },
     {
       value: "logs" as const,
       label: "Logs",
-      count: report?.log_intelligence.groups.length ?? 0,
+      count: report?.log_intelligence?.groups?.length ?? 0,
     },
     {
       value: "history" as const,
       label: "History",
-      count: report?.historical_intelligence.matches.length ?? 0,
+      count: report?.historical_intelligence?.matches?.length ?? 0,
     },
     {
       value: "profiling" as const,
@@ -151,7 +235,7 @@ export function InvestigationWorkspacePage() {
         },
         {
           label: "patch.diff",
-          path: report.patch.diff_artifact,
+          path: report.patch?.diff_artifact ?? null,
           icon: <GitPullRequest className="h-3 w-3" />,
         },
         {
@@ -161,7 +245,7 @@ export function InvestigationWorkspacePage() {
         },
         {
           label: "log_analysis.json",
-          path: report.log_intelligence.artifact,
+          path: report.log_intelligence?.artifact ?? null,
           icon: <ScrollText className="h-3 w-3" />,
         },
       ].filter((item) => Boolean(item.path))
@@ -176,7 +260,7 @@ export function InvestigationWorkspacePage() {
         title={<span className="mono">{runId}</span>}
         description={
           report
-            ? report.incident.text
+            ? summarize(report.incident.text)
             : snapshot
               ? "Waiting for the backend to finish this investigation. The event stream attaches automatically while the run is active."
               : "Loading the investigation record."
@@ -187,7 +271,7 @@ export function InvestigationWorkspacePage() {
             <Button asChild size="sm" variant="outline">
               <Link to={`/chat/${encodeURIComponent(runId)}`}>
                 <MessageSquare className="h-3.5 w-3.5" />
-                Chat
+                Open conversation
               </Link>
             </Button>
             <Button
@@ -233,7 +317,7 @@ export function InvestigationWorkspacePage() {
               <RunStatusBadge status={snapshot.status} />
               <ModeBadge mode={snapshot.run_mode} />
               {verification ? <VerdictBadge verdict={verification.status} /> : null}
-              {report ? <ConsensusBadge status={report.diagnosis.consensus_status} /> : null}
+              {report ? <ConsensusBadge status={report.diagnosis?.consensus_status} /> : null}
               {report ? <SeverityBadge severity={report.incident.severity} /> : null}
               <span className="text-2xs text-ivory-600">
                 started {formatDateTime(snapshot.created_at)}
@@ -246,7 +330,7 @@ export function InvestigationWorkspacePage() {
       {run.error ? <ErrorState message={run.error} onRetry={run.reload} /> : null}
       {snapshot?.error ? (
         <Callout tone="danger" title="Run failed">
-          {snapshot.error}
+          <CollapsibleText text={snapshot.error} maxChars={400} maxLines={5} mono />
         </Callout>
       ) : null}
 
@@ -257,7 +341,7 @@ export function InvestigationWorkspacePage() {
       ) : null}
 
       {run.loading && !snapshot ? (
-        <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_22rem]">
+        <div className="grid gap-4 2xl:grid-cols-[minmax(0,1fr)_20rem]">
           <div className="space-y-4">
             <Panel className="p-4">
               <SkeletonRows rows={5} />
@@ -275,7 +359,7 @@ export function InvestigationWorkspacePage() {
           <EmptyState title="Investigation not found" description="The backend did not return this run." />
         ) : null
       ) : (
-        <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_22rem]">
+        <div className="grid gap-4 2xl:grid-cols-[minmax(0,1fr)_20rem]">
           <div className="min-w-0 space-y-4">
             {decisionNotice ? (
               <ApprovalDecisionNotice
@@ -314,9 +398,12 @@ export function InvestigationWorkspacePage() {
                   }
                 />
                 <div className="space-y-3 p-4">
-                  <p className="whitespace-pre-wrap text-xs leading-relaxed text-ivory-300">
-                    {report.incident.text}
-                  </p>
+                  <CollapsibleText
+                    text={report.incident.text ?? ""}
+                    maxChars={360}
+                    maxLines={4}
+                    className="text-xs leading-relaxed text-ivory-300"
+                  />
                   <DefinitionList
                     columns={2}
                     items={[
@@ -330,10 +417,351 @@ export function InvestigationWorkspacePage() {
               </Panel>
             ) : null}
 
+            {!report ? (
+              <Panel>
+                <EmptyState
+                  icon={<FlaskConical className="h-5 w-5" />}
+                  title={
+                    snapshot.status === "awaiting_approval"
+                      ? "Blocked at the human gate"
+                      : snapshot.status === "failed"
+                        ? "No report produced"
+                        : "Report pending"
+                  }
+                  description={
+                    snapshot.status === "awaiting_approval"
+                      ? "The candidate has been applied and verified in an isolated copy. It is paused until an operator approves or rejects promotion."
+                      : snapshot.status === "failed"
+                        ? "The run ended before a report could be written. See the failure message and timeline above."
+                        : "The final report will appear as soon as the backend writes it."
+                  }
+                />
+              </Panel>
+            ) : (
+              <Panel>
+                <div className="flex flex-wrap items-center gap-2 border-b border-graphite-700 px-3 py-2.5">
+                  <Tabs items={tabs} value={tab} onChange={setTab} ariaLabel="Report sections" />
+                  <div className="ml-auto flex items-center gap-2">
+                    {report.patch?.proposed ? (
+                      <Button asChild size="xs" variant="outline">
+                        <Link to={`/patches/${encodeURIComponent(runId)}`}>
+                          <GitPullRequest className="h-3 w-3" />
+                          Patch
+                        </Link>
+                      </Button>
+                    ) : null}
+                    <Button asChild size="xs" variant="outline">
+                      <Link to={`/verification/${encodeURIComponent(runId)}`}>
+                        <ShieldCheck className="h-3 w-3" />
+                        Verification
+                      </Link>
+                    </Button>
+                  </div>
+                </div>
+
+                <div className="p-4">
+                  {tab === "diagnosis" ? (
+                    <div className="space-y-4">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <ConsensusBadge status={report.diagnosis?.consensus_status} />
+                        {report.diagnosis?.next_action ? (
+                          <Badge tone="brass" mono>
+                            {report.diagnosis?.next_action}
+                          </Badge>
+                        ) : null}
+                        {report.diagnosis?.root_cause_hypothesis_id ? (
+                          <Badge tone="steel" mono>
+                            root cause {report.diagnosis?.root_cause_hypothesis_id}
+                          </Badge>
+                        ) : null}
+                        <span className="ml-auto text-2xs text-ivory-600">
+                          {hypotheses.length} hypotheses · {evidence.length} evidence
+                        </span>
+                      </div>
+
+                      <div>
+                        <div className="label-caps mb-1">Agreed diagnosis</div>
+                        <CollapsibleText
+                          text={
+                            report.diagnosis?.agreed_diagnosis ??
+                            "No agreed diagnosis was reached. Review the hypotheses and missing evidence."
+                          }
+                          maxChars={900}
+                          className="text-sm leading-relaxed text-ivory-200"
+                        />
+                      </div>
+                      {report.diagnosis?.rationale ? (
+                        <div>
+                          <div className="label-caps mb-1">Rationale</div>
+                          <CollapsibleText
+                            text={report.diagnosis?.rationale}
+                            maxChars={700}
+                            className="text-xs leading-relaxed text-ivory-400"
+                          />
+                        </div>
+                      ) : null}
+
+                      <div className="grid gap-3 md:grid-cols-2">
+                        <div className="rounded-sm border border-rust-400/20 bg-rust-500/[0.04] p-3">
+                          <div className="label-caps mb-1.5 text-rust-300">Dissent</div>
+                          <ClampedList
+                            items={dissent}
+                            dotClassName="bg-rust-400/70"
+                            empty="No dissent recorded."
+                          />
+                        </div>
+                        <div className="rounded-sm border border-brass-500/20 bg-brass-500/[0.04] p-3">
+                          <div className="label-caps mb-1.5 text-brass-300">Missing evidence</div>
+                          <ClampedList
+                            items={missingEvidence}
+                            dotClassName="bg-brass-400/70"
+                            empty="No missing evidence listed."
+                          />
+                        </div>
+                      </div>
+
+                      {experiments.length > 0 ? (
+                        <div>
+                          <div className="label-caps mb-2">Experiments</div>
+                          <div className="grid gap-3 md:grid-cols-2">
+                            {experiments.map((experiment, index) => (
+                              <div
+                                key={index}
+                                className="rounded-sm border border-graphite-700 bg-graphite-925 p-3"
+                              >
+                                <div className="flex items-center gap-2">
+                                  <FlaskConical className="h-3.5 w-3.5 text-ivory-500" />
+                                  <span className="text-xs font-medium text-ivory-200">
+                                    {humanize(experiment.status ?? "experiment")}
+                                  </span>
+                                  {experiment.artifact_path && isLive ? (
+                                    <a
+                                      href={client.artifactUrl(runId, experiment.artifact_path)}
+                                      target="_blank"
+                                      rel="noreferrer"
+                                      className="ml-auto inline-flex items-center gap-1 text-[10px] text-brass-200"
+                                    >
+                                      artifact <ExternalLink className="h-2.5 w-2.5" />
+                                    </a>
+                                  ) : null}
+                                </div>
+                                {experiment.overrides ? (
+                                  <div className="mt-2">
+                                    <div className="label-caps mb-1">Overrides</div>
+                                    <pre className="max-h-28 overflow-auto rounded-xs bg-graphite-950 p-2 font-mono text-[10px] text-ivory-400">
+                                      {stringifyValue(experiment.overrides)}
+                                    </pre>
+                                  </div>
+                                ) : null}
+                                {experiment.metrics ? (
+                                  <div className="mt-2">
+                                    <div className="label-caps mb-1">Metrics</div>
+                                    <pre className="max-h-32 overflow-auto rounded-xs bg-graphite-950 p-2 font-mono text-[10px] text-ivory-400">
+                                      {stringifyValue(experiment.metrics)}
+                                    </pre>
+                                  </div>
+                                ) : null}
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      ) : null}
+
+                      {recommendations.length > 0 ? (
+                        <div>
+                          <div className="label-caps mb-2">Recommendations</div>
+                          <ul className="space-y-2">
+                            {recommendations.map((recommendation, index) => {
+                              const evidenceIds = list(recommendation?.evidence_ids);
+                              const files = list(recommendation?.affected_files);
+                              const risks = list(recommendation?.risks);
+                              return (
+                                <li
+                                  key={index}
+                                  className="rounded-sm border border-graphite-700 bg-graphite-925 p-3"
+                                >
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <Badge
+                                      tone={recommendation?.patch_justified ? "brass" : "neutral"}
+                                    >
+                                      {recommendation?.patch_justified
+                                        ? "Patch justified"
+                                        : "Recommend only"}
+                                    </Badge>
+                                    <span className="text-[11px] text-ivory-600">
+                                      {evidenceIds.length} evidence references
+                                    </span>
+                                  </div>
+                                  <div className="mt-1.5">
+                                    <CollapsibleText
+                                      text={recommendation?.finding ?? "No finding text."}
+                                      maxChars={320}
+                                      maxLines={4}
+                                      className="text-xs leading-relaxed text-ivory-300"
+                                    />
+                                  </div>
+                                  {files.length > 0 ? (
+                                    <div className="mt-2 flex flex-wrap gap-1">
+                                      {files.slice(0, 12).map((file) => (
+                                        <span
+                                          key={file}
+                                          title={file}
+                                          className="mono max-w-full truncate rounded-xs border border-graphite-700 px-1.5 py-0.5 text-[10px] text-ivory-500"
+                                        >
+                                          {file}
+                                        </span>
+                                      ))}
+                                      {files.length > 12 ? (
+                                        <span className="px-1 py-0.5 text-[10px] text-ivory-600">
+                                          +{files.length - 12} more
+                                        </span>
+                                      ) : null}
+                                    </div>
+                                  ) : null}
+                                  {risks.length > 0 ? (
+                                    <div className="mt-2">
+                                      <div className="label-caps mb-1">Risks</div>
+                                      <ClampedList
+                                        items={risks}
+                                        dotClassName="bg-rust-400/60"
+                                        empty=""
+                                      />
+                                    </div>
+                                  ) : null}
+                                </li>
+                              );
+                            })}
+                          </ul>
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : null}
+
+                  {tab === "evidence" ? (
+                    <EvidenceList runId={runId} items={[...evidence]} />
+                  ) : null}
+
+                  {tab === "hypotheses" ? (
+                    <HypothesisList hypotheses={[...hypotheses]} />
+                  ) : null}
+
+                  {tab === "logs" ? (
+                    <LogIntelligencePanel runId={runId} data={report.log_intelligence} />
+                  ) : null}
+
+                  {tab === "profiling" ? (
+                    <ProfilingPanel
+                      data={profiles.data}
+                      loading={profiles.loading}
+                      error={profiles.error}
+                      onReload={profiles.reload}
+                      artifactHref={(path) =>
+                        isLive ? client.artifactUrl(runId, path) : null
+                      }
+                    />
+                  ) : null}
+
+                  {tab === "history" ? (
+                    <div className="space-y-4">
+                      <HistoricalMatches matches={report.historical_intelligence?.matches ?? []} />
+                      {(report.historical_intelligence?.verified_fixes?.length ?? 0) > 0 ? (
+                        <div>
+                          <div className="label-caps mb-2">Verified fixes from history</div>
+                          <ul className="space-y-2">
+                            {(report.historical_intelligence?.verified_fixes ?? []).map((fix) => (
+                              <li
+                                key={fix.incident_id}
+                                className="rounded-sm border border-sage-500/20 bg-sage-500/[0.04] px-3 py-2"
+                              >
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <Badge tone="sage" dot>
+                                    {fix.fix_verified ? "Verified" : "Unverified"}
+                                  </Badge>
+                                  <span className="mono text-[10px] text-ivory-500">
+                                    {fix.incident_id}
+                                  </span>
+                                </div>
+                                <p className="mt-1 text-xs text-ivory-300">
+                                  {summarize(fix.title ?? fix.fix, 160)}
+                                </p>
+                                {fix.fix && fix.title ? (
+                                  <div className="mt-1">
+                                    <CollapsibleText
+                                      text={fix.fix}
+                                      maxChars={260}
+                                      maxLines={3}
+                                      className="text-[11px] leading-relaxed text-ivory-500"
+                                    />
+                                  </div>
+                                ) : null}
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : null}
+                </div>
+              </Panel>
+            )}
+
             <Panel className="overflow-hidden">
               <PanelHeader
-                title="Investigation timeline"
-                eyebrow="Server-sent events"
+                title="Run artifacts"
+                eyebrow="Grouped by type"
+                description="Structured results the run emitted. Select a card header to show its details and related events in the inspector."
+                icon={<FileJson className="h-4 w-4" />}
+                actions={
+                  <Badge tone="neutral" mono>
+                    {artifactCount}
+                  </Badge>
+                }
+              />
+              {artifactGroups.length === 0 ? (
+                <EmptyState
+                  title={run.artifactsLoaded ? "No artifacts" : "Loading artifacts"}
+                  description={
+                    run.artifactsLoaded
+                      ? "This run has not emitted any structured artifacts."
+                      : "Reading the run's archived artifacts."
+                  }
+                />
+              ) : (
+                <div className="scroll-area max-h-[36rem] space-y-2 overflow-y-auto p-3">
+                  {artifactGroups.map((group, groupIndex) => (
+                    <details
+                      key={group.type}
+                      open={groupIndex === 0}
+                      className="group rounded-sm border border-graphite-700 bg-graphite-925"
+                    >
+                      <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2 text-xs text-ivory-200 hover:bg-graphite-850">
+                        <span className="text-ivory-600 transition-transform group-open:rotate-90">›</span>
+                        <span className="font-medium">
+                          {artifactGroupLabel(group.type, group.invalid)}
+                        </span>
+                        {!group.invalid ? (
+                          <span className="mono text-[10px] text-ivory-600">{group.type}</span>
+                        ) : null}
+                        <Badge tone={group.invalid ? "rust" : "neutral"} mono className="ml-auto">
+                          {group.entries.length}
+                        </Badge>
+                      </summary>
+                      <div className="space-y-2 border-t border-graphite-700 p-2">
+                        {group.entries.map((entry) => {
+                          const id = artifactEntryId(entry);
+                          return <ArtifactRenderer key={id} runId={runId} artifactId={id} />;
+                        })}
+                      </div>
+                    </details>
+                  ))}
+                </div>
+              )}
+            </Panel>
+
+            <Panel className="overflow-hidden">
+              <PanelHeader
+                title="Event log"
+                eyebrow="Ordered by sequence"
                 description="Real graph nodes as they complete. Unknown or malformed events are counted, never fabricated."
                 icon={<ListTree className="h-4 w-4" />}
                 actions={
@@ -358,277 +786,9 @@ export function InvestigationWorkspacePage() {
                 />
               </div>
             </Panel>
-
-            {!report ? (
-              <Panel>
-                <EmptyState
-                  icon={<FlaskConical className="h-5 w-5" />}
-                  title={
-                    snapshot.status === "awaiting_approval"
-                      ? "Blocked at the human gate"
-                      : snapshot.status === "failed"
-                        ? "No report produced"
-                        : "Report pending"
-                  }
-                  description={
-                    snapshot.status === "awaiting_approval"
-                      ? "The candidate has been applied and verified in an isolated copy. It is paused until an operator approves or rejects promotion."
-                      : snapshot.status === "failed"
-                        ? "The run ended before a report could be written. See the failure message and timeline above."
-                        : "The final report will appear as soon as the backend writes it."
-                  }
-                />
-              </Panel>
-            ) : (
-              <Panel>
-                <div className="flex flex-wrap items-center gap-2 border-b border-graphite-700/60 px-3 py-2.5">
-                  <Tabs items={tabs} value={tab} onChange={setTab} ariaLabel="Report sections" />
-                  <div className="ml-auto flex items-center gap-2">
-                    {report.patch.proposed ? (
-                      <Button asChild size="xs" variant="outline">
-                        <Link to={`/patches/${encodeURIComponent(runId)}`}>
-                          <GitPullRequest className="h-3 w-3" />
-                          Patch
-                        </Link>
-                      </Button>
-                    ) : null}
-                    <Button asChild size="xs" variant="outline">
-                      <Link to={`/verification/${encodeURIComponent(runId)}`}>
-                        <ShieldCheck className="h-3 w-3" />
-                        Verification
-                      </Link>
-                    </Button>
-                  </div>
-                </div>
-
-                <div className="p-4">
-                  {tab === "diagnosis" ? (
-                    <div className="space-y-4">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <ConsensusBadge status={report.diagnosis.consensus_status} />
-                        {report.diagnosis.next_action ? (
-                          <Badge tone="brass" mono>
-                            {report.diagnosis.next_action}
-                          </Badge>
-                        ) : null}
-                        {report.diagnosis.root_cause_hypothesis_id ? (
-                          <Badge tone="steel" mono>
-                            root cause {report.diagnosis.root_cause_hypothesis_id}
-                          </Badge>
-                        ) : null}
-                        <span className="ml-auto text-2xs text-ivory-600">
-                          {report.hypotheses.length} hypotheses · {report.evidence.length} evidence
-                        </span>
-                      </div>
-
-                      <div>
-                        <div className="label-caps mb-1">Agreed diagnosis</div>
-                        <p className="text-sm leading-relaxed text-ivory-200">
-                          {report.diagnosis.agreed_diagnosis ??
-                            "No agreed diagnosis was reached. Review the hypotheses and missing evidence."}
-                        </p>
-                      </div>
-                      {report.diagnosis.rationale ? (
-                        <div>
-                          <div className="label-caps mb-1">Rationale</div>
-                          <p className="text-xs leading-relaxed text-ivory-400">
-                            {report.diagnosis.rationale}
-                          </p>
-                        </div>
-                      ) : null}
-
-                      <div className="grid gap-3 md:grid-cols-2">
-                        <div className="rounded-sm border border-rust-400/20 bg-rust-500/[0.04] p-3">
-                          <div className="label-caps mb-1.5 text-rust-300">Dissent</div>
-                          {report.diagnosis.dissent.length > 0 ? (
-                            <ul className="space-y-1.5 text-[11px] leading-relaxed text-ivory-400">
-                              {report.diagnosis.dissent.map((item, index) => (
-                                <li key={index} className="flex gap-1.5">
-                                  <span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-rust-400/70" />
-                                  <span>{item}</span>
-                                </li>
-                              ))}
-                            </ul>
-                          ) : (
-                            <p className="text-[11px] text-ivory-600">No dissent recorded.</p>
-                          )}
-                        </div>
-                        <div className="rounded-sm border border-brass-500/20 bg-brass-500/[0.04] p-3">
-                          <div className="label-caps mb-1.5 text-brass-300">Missing evidence</div>
-                          {report.diagnosis.missing_evidence.length > 0 ? (
-                            <ul className="space-y-1.5 text-[11px] leading-relaxed text-ivory-400">
-                              {report.diagnosis.missing_evidence.map((item, index) => (
-                                <li key={index} className="flex gap-1.5">
-                                  <span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-brass-400/70" />
-                                  <span>{item}</span>
-                                </li>
-                              ))}
-                            </ul>
-                          ) : (
-                            <p className="text-[11px] text-ivory-600">No missing evidence listed.</p>
-                          )}
-                        </div>
-                      </div>
-
-                      {report.experiments.length > 0 ? (
-                        <div>
-                          <div className="label-caps mb-2">Experiments</div>
-                          <div className="grid gap-3 md:grid-cols-2">
-                            {report.experiments.map((experiment, index) => (
-                              <div
-                                key={index}
-                                className="rounded-sm border border-graphite-700/70 bg-graphite-925/50 p-3"
-                              >
-                                <div className="flex items-center gap-2">
-                                  <FlaskConical className="h-3.5 w-3.5 text-ivory-500" />
-                                  <span className="text-xs font-medium text-ivory-200">
-                                    {humanize(experiment.status ?? "experiment")}
-                                  </span>
-                                  {experiment.artifact_path && isLive ? (
-                                    <a
-                                      href={client.artifactUrl(runId, experiment.artifact_path)}
-                                      target="_blank"
-                                      rel="noreferrer"
-                                      className="ml-auto inline-flex items-center gap-1 text-[10px] text-brass-200"
-                                    >
-                                      artifact <ExternalLink className="h-2.5 w-2.5" />
-                                    </a>
-                                  ) : null}
-                                </div>
-                                {experiment.overrides ? (
-                                  <div className="mt-2">
-                                    <div className="label-caps mb-1">Overrides</div>
-                                    <pre className="max-h-28 overflow-auto rounded-xs bg-graphite-950/60 p-2 font-mono text-[10px] text-ivory-400">
-                                      {stringifyValue(experiment.overrides)}
-                                    </pre>
-                                  </div>
-                                ) : null}
-                                {experiment.metrics ? (
-                                  <div className="mt-2">
-                                    <div className="label-caps mb-1">Metrics</div>
-                                    <pre className="max-h-32 overflow-auto rounded-xs bg-graphite-950/60 p-2 font-mono text-[10px] text-ivory-400">
-                                      {stringifyValue(experiment.metrics)}
-                                    </pre>
-                                  </div>
-                                ) : null}
-                              </div>
-                            ))}
-                          </div>
-                        </div>
-                      ) : null}
-
-                      {report.recommendations.length > 0 ? (
-                        <div>
-                          <div className="label-caps mb-2">Recommendations</div>
-                          <ul className="space-y-2">
-                            {report.recommendations.map((recommendation, index) => (
-                              <li
-                                key={index}
-                                className="rounded-sm border border-graphite-700/70 bg-graphite-925/50 p-3"
-                              >
-                                <div className="flex flex-wrap items-center gap-2">
-                                  <Badge
-                                    tone={recommendation.patch_justified ? "brass" : "neutral"}
-                                  >
-                                    {recommendation.patch_justified ? "Patch justified" : "Recommend only"}
-                                  </Badge>
-                                  <span className="text-[11px] text-ivory-600">
-                                    {recommendation.evidence_ids.length} evidence references
-                                  </span>
-                                </div>
-                                <p className="mt-1.5 text-xs leading-relaxed text-ivory-300">
-                                  {recommendation.finding}
-                                </p>
-                                {recommendation.affected_files.length > 0 ? (
-                                  <div className="mt-2 flex flex-wrap gap-1">
-                                    {recommendation.affected_files.map((file) => (
-                                      <span
-                                        key={file}
-                                        className="mono rounded-xs border border-graphite-700 px-1.5 py-0.5 text-[10px] text-ivory-500"
-                                      >
-                                        {file}
-                                      </span>
-                                    ))}
-                                  </div>
-                                ) : null}
-                                {recommendation.risks.length > 0 ? (
-                                  <ul className="mt-2 space-y-1 text-[11px] text-ivory-500">
-                                    {recommendation.risks.map((risk, riskIndex) => (
-                                      <li key={riskIndex}>Risk: {risk}</li>
-                                    ))}
-                                  </ul>
-                                ) : null}
-                              </li>
-                            ))}
-                          </ul>
-                        </div>
-                      ) : null}
-                    </div>
-                  ) : null}
-
-                  {tab === "evidence" ? (
-                    <EvidenceList runId={runId} items={report.evidence} />
-                  ) : null}
-
-                  {tab === "hypotheses" ? (
-                    <HypothesisList hypotheses={report.hypotheses} />
-                  ) : null}
-
-                  {tab === "logs" ? (
-                    <LogIntelligencePanel runId={runId} data={report.log_intelligence} />
-                  ) : null}
-
-                  {tab === "profiling" ? (
-                    <ProfilingPanel
-                      data={profiles.data}
-                      loading={profiles.loading}
-                      error={profiles.error}
-                      onReload={profiles.reload}
-                      artifactHref={(path) =>
-                        isLive ? client.artifactUrl(runId, path) : null
-                      }
-                    />
-                  ) : null}
-
-                  {tab === "history" ? (
-                    <div className="space-y-4">
-                      <HistoricalMatches matches={report.historical_intelligence.matches} />
-                      {report.historical_intelligence.verified_fixes.length > 0 ? (
-                        <div>
-                          <div className="label-caps mb-2">Verified fixes from history</div>
-                          <ul className="space-y-2">
-                            {report.historical_intelligence.verified_fixes.map((fix) => (
-                              <li
-                                key={fix.incident_id}
-                                className="rounded-sm border border-sage-500/20 bg-sage-500/[0.04] px-3 py-2"
-                              >
-                                <div className="flex flex-wrap items-center gap-2">
-                                  <Badge tone="sage" dot>
-                                    {fix.fix_verified ? "Verified" : "Unverified"}
-                                  </Badge>
-                                  <span className="mono text-[10px] text-ivory-500">
-                                    {fix.incident_id}
-                                  </span>
-                                </div>
-                                <p className="mt-1 text-xs text-ivory-300">{fix.title ?? fix.fix}</p>
-                                {fix.fix ? (
-                                  <p className="mt-1 text-[11px] leading-relaxed text-ivory-500">
-                                    {fix.fix}
-                                  </p>
-                                ) : null}
-                              </li>
-                            ))}
-                          </ul>
-                        </div>
-                      ) : null}
-                    </div>
-                  ) : null}
-                </div>
-              </Panel>
-            )}
           </div>
 
-          <aside className="min-w-0 space-y-4">
+          <aside className="grid min-w-0 content-start gap-4 md:grid-cols-2 2xl:grid-cols-1">
             <Panel>
               <PanelHeader
                 title="Run facts"
@@ -652,12 +812,12 @@ export function InvestigationWorkspacePage() {
                     { term: "Verdict", value: <VerdictBadge verdict={verification?.status} /> },
                     {
                       term: "Consensus",
-                      value: <ConsensusBadge status={report?.diagnosis.consensus_status} />,
+                      value: <ConsensusBadge status={report?.diagnosis?.consensus_status} />,
                     },
                   ]}
                 />
                 {snapshot.approval_decision ? (
-                  <div className="mt-3 border-t border-graphite-700/60 pt-3">
+                  <div className="mt-3 border-t border-graphite-700 pt-3">
                     <div className="label-caps mb-1">Operational decision</div>
                     <div className="flex flex-wrap items-center gap-2">
                       <Badge tone={snapshot.approval_decision.approved ? "sage" : "rust"} dot>
@@ -668,9 +828,14 @@ export function InvestigationWorkspacePage() {
                       </span>
                     </div>
                     {snapshot.approval_decision.comment ? (
-                      <p className="mt-1 text-[11px] leading-relaxed text-ivory-500">
-                        {snapshot.approval_decision.comment}
-                      </p>
+                      <div className="mt-1">
+                        <CollapsibleText
+                          text={snapshot.approval_decision.comment}
+                          maxChars={240}
+                          maxLines={3}
+                          className="text-[11px] leading-relaxed text-ivory-500"
+                        />
+                      </div>
                     ) : null}
                   </div>
                 ) : null}
@@ -700,8 +865,8 @@ export function InvestigationWorkspacePage() {
                   icon={<Gauge className="h-4 w-4" />}
                 />
                 <div className="space-y-2.5 p-4">
-                  {Object.entries(budgets.limits).map(([key, limit]) => {
-                    const used = budgets.used[key] ?? 0;
+                  {Object.entries(budgets.limits ?? {}).map(([key, limit]) => {
+                    const used = budgets.used?.[key] ?? 0;
                     const pct = limit > 0 ? Math.min(100, (used / limit) * 100) : 0;
                     return (
                       <div key={key}>
@@ -737,7 +902,7 @@ export function InvestigationWorkspacePage() {
                   }
                   icon={<Download className="h-4 w-4" />}
                 />
-                <ul className="divide-y divide-graphite-700/50">
+                <ul className="divide-y divide-graphite-700">
                   {artifactItems.map((item) => {
                     const href =
                       isLive && item.path ? client.artifactUrl(runId, item.path) : null;
@@ -807,12 +972,12 @@ export function InvestigationWorkspacePage() {
                 icon={<History className="h-4 w-4" />}
               />
               <div className="p-4">
-                {report && report.evidence.length > 0 ? (
+                {evidence.length > 0 ? (
                   <ul className="space-y-1.5">
                     {(() => {
                       const weights = [3, 2, 1, 0];
                       const counts = weights.map(
-                        (weight) => report.evidence.filter((item) => item.weight === weight).length,
+                        (weight) => evidence.filter((item) => item?.weight === weight).length,
                       );
                       const max = Math.max(1, ...counts);
                       return weights.map((weight, index) => (

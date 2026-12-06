@@ -8,7 +8,7 @@ import {
 import { cn } from "../../lib/utils";
 
 const controlClasses =
-  "w-full rounded-sm border border-graphite-600 bg-graphite-950/70 px-3 text-sm text-ivory-100 placeholder:text-ivory-600 transition-colors focus:border-brass-500/60 focus:outline-none focus:ring-1 focus:ring-brass-400/30 disabled:cursor-not-allowed disabled:opacity-50";
+  "w-full rounded-sm border border-graphite-600 bg-graphite-950 px-3 text-sm text-ivory-100 placeholder:text-ivory-600 transition-colors focus:border-brass-400 focus-ring disabled:cursor-not-allowed disabled:opacity-50";
 
 export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement>>(
   ({ className, ...props }, ref) => (

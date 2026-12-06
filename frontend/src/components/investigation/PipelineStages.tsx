@@ -46,7 +46,7 @@ export function PipelineStages({
                   ? "border-sage-500/25 bg-sage-500/[0.06]"
                   : current
                     ? "border-brass-500/30 bg-brass-500/[0.06]"
-                    : "border-graphite-700/70 bg-graphite-925/50",
+                    : "border-graphite-700 bg-graphite-925",
               )}
             >
               <div className="flex items-center gap-2">

@@ -1,0 +1,11 @@
+.....................................................s.................. [ 41%]
+..................................................................s..... [ 82%]
+........F......................                                          [100%]
+================================== FAILURES ===================================
+E   ModuleNotFoundError: No module named 'sie_sdk'
+C:\Users\asus\Downloads\wraptrace\app\models\sie_live.py:15: ModuleNotFoundError: No module named 'sie_sdk'
+=========================== short test summary info ===========================
+SKIPPED [1] tests\test_nsight_and_profile_db.py:314: nvcc is not installed on this host
+SKIPPED [1] tests\test_providers.py:131: could not import 'langchain_openai': No module named 'langchain_openai'
+FAILED tests/test_providers.py::test_live_model_alias_resolves_short_extractor_name
+1 failed, 172 passed, 2 skipped in 22.40s

@@ -176,6 +176,7 @@ const awaitingReport = baseReport;
 const awaitSnapshot: RunSnapshot = {
   run_id: "WT-002",
   status: "awaiting_approval",
+  parent_run_id: null,
   run_mode: "fixture",
   layer_modes: {
     run_mode: "fixture",
@@ -227,6 +228,7 @@ const recommendationReport = makeRecommendationReport("WT-004");
 const completedSnapshot: RunSnapshot = {
   run_id: "WT-001",
   status: "completed",
+  parent_run_id: null,
   run_mode: "fixture",
   layer_modes: baseReport.layer_modes,
   created_at: isoMinutesAgo(38),
@@ -258,6 +260,7 @@ const completedSnapshot: RunSnapshot = {
 const passSnapshot: RunSnapshot = {
   run_id: "WT-003",
   status: "completed",
+  parent_run_id: null,
   run_mode: "live",
   layer_modes: passReport.layer_modes,
   created_at: isoHoursAgo(3),
@@ -289,6 +292,7 @@ const passSnapshot: RunSnapshot = {
 const recommendationSnapshot: RunSnapshot = {
   run_id: "WT-004",
   status: "completed",
+  parent_run_id: null,
   run_mode: "live",
   layer_modes: recommendationReport.layer_modes,
   created_at: isoDaysAgo(1.2),
@@ -305,6 +309,7 @@ const recommendationSnapshot: RunSnapshot = {
 const failedSnapshot: RunSnapshot = {
   run_id: "WT-005",
   status: "failed",
+  parent_run_id: null,
   run_mode: "fixture",
   layer_modes: {
     run_mode: "fixture",
@@ -384,6 +389,7 @@ export function summarizeReport(runId: string, report: Report | null): RunSummar
   return {
     run_id: runId,
     status: report.status,
+    parent_run_id: null,
     run_mode: report.run_mode,
     verdict: verification.status ?? null,
     generated_at: report.generated_at,
@@ -397,6 +403,7 @@ export function summarizeSnapshot(snapshot: RunSnapshot): RunSummary {
   return {
     run_id: snapshot.run_id,
     status: snapshot.status,
+    parent_run_id: snapshot.parent_run_id,
     run_mode: snapshot.run_mode,
     verdict: verification?.status ?? null,
     generated_at: snapshot.finished_at ?? snapshot.created_at,

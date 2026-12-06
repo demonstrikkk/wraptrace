@@ -29,7 +29,7 @@ export function PanelHeader({
   return (
     <div
       className={cn(
-        "flex flex-wrap items-start justify-between gap-3 border-b border-graphite-700/70 px-4 py-3",
+        "flex flex-wrap items-start justify-between gap-3 border-b border-graphite-700 px-4 py-3",
         className,
       )}
     >

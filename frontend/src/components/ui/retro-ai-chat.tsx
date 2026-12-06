@@ -10,7 +10,7 @@ import {
   TerminalSquare,
   Wrench,
 } from "lucide-react";
-import { motion } from "framer-motion";
+import { motion, useReducedMotion } from "framer-motion";
 import { useRef, useState } from "react";
 import { cn } from "../../lib/utils";
 
@@ -35,19 +35,17 @@ function Knob({
         className={cn(
           "relative h-11 w-11 rounded-full border p-[3px]",
           accent
-            ? "border-brass-400/40 bg-graphite-950 shadow-[0_0_18px_rgba(197,154,63,0.12)]"
+            ? "border-brass-400/40 bg-graphite-950"
             : "border-graphite-600 bg-graphite-950",
         )}
       >
         <div
           className={cn(
-            "flex h-full w-full items-center justify-center rounded-full border border-white/[0.04]",
-            accent
-              ? "bg-[conic-gradient(from_210deg,#3a2c14,#a97d2f,#3a2c14,#191e24,#a97d2f,#3a2c14)]"
-              : "bg-[conic-gradient(from_210deg,#11151a,#2b3440,#11151a,#1e242b,#333c46,#11151a)]",
+            "flex h-full w-full items-center justify-center rounded-full border border-graphite-700",
+            accent ? "bg-brass-600" : "bg-graphite-800",
           )}
         >
-          <span className="h-3.5 w-[2px] rounded-full bg-ivory-100/80" />
+          <span className="h-3.5 w-[2px] rounded-full bg-graphite-100" />
         </div>
       </div>
       <div className="text-center">
@@ -62,7 +60,7 @@ function Knob({
 
 function Toggle({ label, active }: { label: string; active: boolean }) {
   return (
-    <div className="flex items-center justify-between gap-3 border-t border-graphite-700/60 py-2 first:border-t-0">
+    <div className="flex items-center justify-between gap-3 border-t border-graphite-700 py-2 first:border-t-0">
       <span className="text-[10px] uppercase tracking-[0.12em] text-ivory-500">{label}</span>
       <span
         className={cn(
@@ -103,6 +101,7 @@ export function RetroAiChat({
   const [prompt, setPrompt] = useState("");
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const trimmed = prompt.trim();
+  const reduceMotion = useReducedMotion();
 
   function submit() {
     if (disabled || !trimmed) return;
@@ -111,27 +110,14 @@ export function RetroAiChat({
 
   return (
     <motion.div
-      initial={{ opacity: 0, y: 14 }}
+      initial={reduceMotion ? false : { opacity: 0, y: 6 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.45, ease: [0.2, 0.8, 0.2, 1] }}
+      transition={reduceMotion ? { duration: 0 } : { duration: 0.2, ease: [0.2, 0.8, 0.2, 1] }}
       className="relative mx-auto w-full max-w-[920px]"
     >
-      <div
-        aria-hidden="true"
-        className="absolute -inset-8 rounded-[2rem] bg-[radial-gradient(closest-side,rgba(197,154,63,0.12),transparent_72%)] blur-2xl"
-      />
-      <div className="relative overflow-hidden rounded-[1.4rem] border border-graphite-600/80 bg-[linear-gradient(145deg,#222932_0%,#11151a_24%,#0b0d10_58%,#181e25_100%)] p-[1px] shadow-[0_30px_90px_rgba(0,0,0,0.55),0_1px_0_rgba(255,255,255,0.06)_inset]">
-        <div className="relative overflow-hidden rounded-[1.35rem] border border-black/50 bg-graphite-950/95">
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-0 opacity-50 [background-image:linear-gradient(rgba(230,220,203,0.035)_1px,transparent_1px),linear-gradient(90deg,rgba(230,220,203,0.035)_1px,transparent_1px)] [background-size:38px_38px]"
-          />
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-brass-500/[0.07] to-transparent"
-          />
-
-          <div className="relative border-b border-graphite-700/70 px-4 py-3 sm:px-6">
+      <div className="relative overflow-hidden rounded-lg border border-graphite-700 bg-graphite-900 shadow-panel">
+        <div className="relative overflow-hidden">
+          <div className="relative border-b border-graphite-700 px-4 py-3 sm:px-6">
             <div className="flex flex-wrap items-center gap-3">
               <div className="flex items-center gap-1.5">
                 <span className="h-2 w-2 rounded-full border border-rust-400/40 bg-rust-500/30" />
@@ -150,7 +136,7 @@ export function RetroAiChat({
           </div>
 
           <div className="relative grid lg:grid-cols-[8.5rem_minmax(0,1fr)]">
-            <aside className="hidden border-r border-graphite-700/60 bg-graphite-950/55 px-4 py-5 lg:flex lg:flex-col">
+            <aside className="hidden border-r border-graphite-700 bg-graphite-950 px-4 py-5 lg:flex lg:flex-col">
               <div className="space-y-5">
                 <Knob label="Trace" value="Active" accent />
                 <Knob label="Budget" value="Bounded" />
@@ -185,7 +171,7 @@ export function RetroAiChat({
                   approval gate before promotion.
                 </p>
 
-                <div className="relative mt-5 rounded-md border border-graphite-600/80 bg-graphite-950/80 p-3 shadow-[0_1px_0_rgba(255,255,255,0.03)_inset] focus-within:border-brass-500/45">
+                <div className="relative mt-5 rounded-md border border-graphite-600 bg-graphite-950 p-3 focus-within:border-brass-400 focus-within:ring-1 focus-within:ring-focus">
                   <textarea
                     ref={textareaRef}
                     value={prompt}
@@ -206,7 +192,7 @@ export function RetroAiChat({
                     className="min-h-28 w-full resize-none bg-transparent px-1 py-0.5 text-sm leading-relaxed text-ivory-100 placeholder:text-ivory-600 focus:outline-none disabled:cursor-not-allowed disabled:opacity-55"
                     aria-label="Describe the incident to investigate"
                   />
-                  <div className="flex flex-wrap items-center gap-2 border-t border-graphite-700/60 px-1 pt-2.5">
+                  <div className="flex flex-wrap items-center gap-2 border-t border-graphite-700 px-1 pt-2.5">
                     <span className="inline-flex items-center gap-1 text-[9px] uppercase tracking-[0.1em] text-ivory-600">
                       <Command className="h-2.5 w-2.5" />
                       Ctrl + Enter
@@ -219,7 +205,7 @@ export function RetroAiChat({
                       type="button"
                       onClick={() => onOpenForm(trimmed)}
                       disabled={disabled}
-                      className="ml-auto inline-flex h-7 items-center gap-1.5 rounded-xs border border-graphite-600 px-2 text-[10px] font-medium text-ivory-300 transition-colors hover:border-brass-500/40 hover:text-brass-100 disabled:opacity-45"
+                      className="focus-ring ml-auto inline-flex h-7 items-center gap-1.5 rounded-xs border border-graphite-600 px-2 text-[10px] font-medium text-ivory-300 transition-colors hover:border-brass-500/40 hover:text-brass-100 disabled:opacity-45"
                     >
                       Full form
                       <ArrowRight className="h-3 w-3" />
@@ -241,7 +227,7 @@ export function RetroAiChat({
                           setPrompt(suggestion);
                           textareaRef.current?.focus();
                         }}
-                        className="group rounded-sm border border-graphite-700/70 bg-graphite-925/60 px-2.5 py-2 text-left text-[10px] leading-snug text-ivory-400 transition-colors hover:border-brass-500/30 hover:bg-brass-500/[0.05] hover:text-ivory-200 disabled:opacity-45"
+                        className="focus-ring group rounded-sm border border-graphite-700 bg-graphite-925 px-2.5 py-2 text-left text-[10px] leading-snug text-ivory-400 transition-colors hover:border-brass-500/30 hover:bg-brass-500/[0.05] hover:text-ivory-200 disabled:opacity-45"
                       >
                         <Sparkles className="mb-1 h-3 w-3 text-ivory-600 transition-colors group-hover:text-brass-300" />
                         {suggestion}
@@ -265,7 +251,7 @@ export function RetroAiChat({
                     type="button"
                     onClick={submit}
                     disabled={disabled || !trimmed}
-                    className="ml-auto inline-flex h-10 items-center gap-2 rounded-sm border border-brass-400/60 bg-brass-300 px-4 text-sm font-medium text-graphite-950 shadow-brass transition-colors hover:bg-brass-200 disabled:cursor-not-allowed disabled:opacity-40"
+                    className="focus-ring ml-auto inline-flex h-10 items-center gap-2 rounded-sm border border-brass-400/60 bg-brass-300 px-4 text-sm font-medium text-graphite-950 transition-colors hover:bg-brass-200 disabled:cursor-not-allowed disabled:opacity-40"
                   >
                     Continue to intake
                     <ArrowRight className="h-4 w-4" />
@@ -275,7 +261,7 @@ export function RetroAiChat({
             </div>
           </div>
 
-          <div className="relative flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-graphite-700/60 bg-graphite-950/70 px-4 py-2.5 text-[9px] uppercase tracking-[0.12em] text-ivory-600 sm:px-6">
+          <div className="relative flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-graphite-700 bg-graphite-950 px-4 py-2.5 text-[9px] uppercase tracking-[0.12em] text-ivory-600 sm:px-6">
             <span className="inline-flex items-center gap-1">
               <Cpu className="h-2.5 w-2.5" />
               Backend graph

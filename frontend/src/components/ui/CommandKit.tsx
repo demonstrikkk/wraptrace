@@ -29,9 +29,9 @@ export function Reveal({
   const reduceMotion = useReducedMotion();
   return (
     <motion.div
-      initial={reduceMotion ? false : { opacity: 0, y: 12 }}
+      initial={reduceMotion ? false : { opacity: 0, y: 6 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.48, delay, ease: EASE }}
+      transition={reduceMotion ? { duration: 0 } : { duration: 0.2, delay, ease: EASE }}
       className={className}
       {...props}
     >
@@ -85,7 +85,7 @@ export function AnimatedMeter({
         className={cn("block h-full rounded-full", TONE_FILL[tone])}
         initial={reduceMotion ? false : { width: 0 }}
         animate={{ width: `${percent}%` }}
-        transition={{ duration: 0.8, delay, ease: EASE }}
+        transition={reduceMotion ? { duration: 0 } : { duration: 0.2, delay, ease: EASE }}
       />
     </span>
   );
@@ -169,10 +169,6 @@ export function CommandPage({
 }) {
   return (
     <div className={cn("command-page relative space-y-6", className)}>
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 top-0 h-72 bg-[radial-gradient(680px_240px_at_28%_0%,rgba(197,154,63,0.055),transparent_70%),radial-gradient(520px_220px_at_82%_0%,rgba(107,152,118,0.04),transparent_72%)]"
-      />
       <div className="relative space-y-6">{children}</div>
     </div>
   );

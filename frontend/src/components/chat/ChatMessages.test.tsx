@@ -1,10 +1,146 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it } from "vitest";
-import type { ChatPart } from "../../types/api";
+import type { ChatMessage, ChatPart, TimelineEvent } from "../../types/api";
 import { ToolPartCard } from "../genui/ToolPartCard";
-import { MessageParts, messageText } from "./ChatMessages";
+import { collapsePoint } from "../ui/CollapsibleText";
+import {
+  ChatMessages,
+  MessageBubble,
+  MessageParts,
+  RunActivity,
+  isAtBottom,
+  messageText,
+  unownedEvents,
+} from "./ChatMessages";
+
+function event(seq: number, node = "profile", runId = "WT-1"): TimelineEvent {
+  return { ts: `2026-12-06T05:00:0${seq}+00:00`, run_id: runId, node, message: `step ${seq}`, seq };
+}
+
+describe("MessageBubble", () => {
+  it("labels each role for screen readers", () => {
+    render(
+      <MemoryRouter>
+        <MessageBubble message={{ role: "user", content: "hello" }} />
+        <MessageBubble message={{ role: "assistant", content: "hi there" }} />
+      </MemoryRouter>,
+    );
+    expect(screen.getByText("You said:")).toHaveClass("sr-only");
+    expect(screen.getByText("Assistant said:")).toHaveClass("sr-only");
+  });
+
+  it("clamps a very long user message behind Show more", async () => {
+    const user = userEvent.setup();
+    const long = "word ".repeat(600);
+    render(
+      <MemoryRouter>
+        <MessageBubble message={{ role: "user", content: long }} />
+      </MemoryRouter>,
+    );
+    const toggle = screen.getByRole("button", { name: /Show more/ });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await user.click(toggle);
+    expect(screen.getByRole("button", { name: "Show less" })).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
+  });
+
+  it("clamps a user message with many short lines", () => {
+    const lines = Array.from({ length: 40 }, (_, i) => `line ${i}`).join("\n");
+    render(
+      <MemoryRouter>
+        <MessageBubble message={{ role: "user", content: lines }} />
+      </MemoryRouter>,
+    );
+    expect(screen.getByRole("button", { name: /Show more/ })).toBeInTheDocument();
+    expect(screen.queryByText(/line 39/)).toBeNull();
+  });
+
+  it("does not clamp a short user message", () => {
+    render(
+      <MemoryRouter>
+        <MessageBubble message={{ role: "user", content: "short" }} />
+      </MemoryRouter>,
+    );
+    expect(screen.queryByRole("button", { name: /Show more/ })).toBeNull();
+  });
+});
+
+describe("collapsePoint", () => {
+  it("cuts at the char limit or the line limit, whichever comes first", () => {
+    expect(collapsePoint("abc", 10, 2)).toBeNull();
+    expect(collapsePoint("a".repeat(20), 10)).toBe(10);
+    expect(collapsePoint("a\nb\nc", 100, 2)).toBe(3);
+    expect(collapsePoint("a\nb\n", 100, 2)).toBeNull();
+  });
+});
+
+describe("unownedEvents / RunActivity", () => {
+  it("drops events owned by a tool part and artifact events", () => {
+    const messages: ChatMessage[] = [
+      {
+        role: "assistant",
+        parts: [
+          {
+            type: "tool",
+            callId: "c1",
+            name: "run",
+            state: "input-streaming",
+            progressSeqs: [1],
+            progress: [
+              { child_run_id: "WT-1", node: "x", label: "x", seq: 2, payload: {} },
+            ],
+          },
+        ],
+      },
+    ];
+    const result = unownedEvents(
+      [event(1), event(2), event(3), event(4, "artifact"), event(2, "profile", "WT-2")],
+      messages,
+    );
+    expect(result.map((e) => `${e.run_id}#${e.seq}`)).toEqual(["WT-1#3", "WT-2#2"]);
+  });
+
+  it("renders nothing without unowned events and a collapsed summary otherwise", async () => {
+    const user = userEvent.setup();
+    const { container, rerender } = render(<RunActivity events={[]} />);
+    expect(container).toBeEmptyDOMElement();
+    rerender(<RunActivity events={[event(1), event(2)]} />);
+    expect(screen.getByRole("region", { name: "Run activity" })).toBeInTheDocument();
+    expect(screen.getByText("2 events")).toBeInTheDocument();
+    const toggle = screen.getByRole("button", { expanded: false });
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+  });
+});
+
+describe("ChatMessages scrolling", () => {
+  it("computes atBottom with a 48px threshold", () => {
+    expect(isAtBottom({ scrollHeight: 1000, scrollTop: 553, clientHeight: 400 })).toBe(true);
+    expect(isAtBottom({ scrollHeight: 1000, scrollTop: 552, clientHeight: 400 })).toBe(false);
+  });
+
+  it("shows Jump to latest when scrolled up and hides it after jumping", () => {
+    render(
+      <MemoryRouter>
+        <ChatMessages messages={[{ id: "m1", role: "user", content: "hello" }]} />
+      </MemoryRouter>,
+    );
+    expect(screen.queryByRole("button", { name: "Jump to latest" })).toBeNull();
+    const scroller = screen.getByTestId("chat-messages-scroll");
+    Object.defineProperty(scroller, "scrollHeight", { configurable: true, value: 2000 });
+    Object.defineProperty(scroller, "clientHeight", { configurable: true, value: 500 });
+    scroller.scrollTop = 100;
+    fireEvent.scroll(scroller);
+    const jump = screen.getByRole("button", { name: "Jump to latest" });
+    fireEvent.click(jump);
+    expect(scroller.scrollTop).toBe(2000);
+    expect(screen.queryByRole("button", { name: "Jump to latest" })).toBeNull();
+  });
+});
 
 function renderParts(props: { parts?: ChatPart[]; content?: string }) {
   return render(
@@ -98,6 +234,8 @@ describe("ToolPartCard", () => {
                 label: "Experiment executed",
                 message: "benchmark_config_override -> ok",
                 ts: "2026-12-06T05:01:00+00:00",
+                seq: 0,
+                payload: {},
               },
             ],
           }}

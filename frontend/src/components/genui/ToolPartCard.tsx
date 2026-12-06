@@ -41,7 +41,7 @@ export function ToolPartCard({ part }: { part: ToolChatPart }) {
       variants={motionPresets.card}
       transition={motionPresets.cardTransition}
       className={cn(
-        "my-2 overflow-hidden rounded-sm border bg-graphite-950/45",
+        "my-2 overflow-hidden rounded-sm border bg-graphite-950",
         tone === "rust"
           ? "border-rust-400/30"
           : tone === "sage"
@@ -53,7 +53,7 @@ export function ToolPartCard({ part }: { part: ToolChatPart }) {
         type="button"
         onClick={() => setOpen((value) => !value)}
         aria-expanded={open}
-        className="flex w-full items-start gap-2.5 px-3 py-2.5 text-left transition-colors hover:bg-graphite-900/50"
+        className="flex w-full items-start gap-2.5 px-3 py-2.5 text-left transition-colors hover:bg-graphite-900"
       >
         <span
           className={cn(
@@ -105,7 +105,7 @@ export function ToolPartCard({ part }: { part: ToolChatPart }) {
       </button>
 
       {running && progress.length > 0 ? (
-        <div className="border-t border-graphite-700/50 px-3 py-2">
+        <div className="border-t border-graphite-700 px-3 py-2">
           <ol className="space-y-1">
             {progress.slice(-6).map((event, index, list) => {
               const active = index === list.length - 1;
@@ -143,15 +143,15 @@ export function ToolPartCard({ part }: { part: ToolChatPart }) {
             initial={{ height: 0, opacity: 0 }}
             animate={{ height: "auto", opacity: 1 }}
             exit={{ height: 0, opacity: 0 }}
-            transition={motionPresets.reduced ? { duration: 0.12 } : { duration: 0.2 }}
-            className="overflow-hidden border-t border-graphite-700/50"
+            transition={motionPresets.reduced ? { duration: 0 } : { duration: 0.2 }}
+            className="overflow-hidden border-t border-graphite-700"
           >
             <div className="px-3 py-2.5">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="label-caps text-[9px]">Invocation</span>
                 <span className="mono text-[10px] text-ivory-400">{part.callId}</span>
               </div>
-              <pre className="scroll-area mono mt-1.5 max-h-56 overflow-auto rounded-xs bg-graphite-950/80 p-2 text-[10px] leading-relaxed text-ivory-400">
+              <pre className="scroll-area mono mt-1.5 max-h-56 overflow-auto rounded-xs bg-graphite-950 p-2 text-[10px] leading-relaxed text-ivory-400">
                 {stringifyValue(part.output ?? { state: part.state, summary: part.summary })}
               </pre>
               {part.spawnedRunId ? (

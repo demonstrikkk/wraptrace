@@ -100,7 +100,7 @@ export function HistoricalIntelligencePage() {
       {runs.error ? <ErrorState message={runs.error} onRetry={runs.reload} /> : null}
 
       <Panel>
-        <div className="flex flex-col gap-3 border-b border-graphite-700/60 p-3 sm:flex-row sm:items-center">
+        <div className="flex flex-col gap-3 border-b border-graphite-700 p-3 sm:flex-row sm:items-center">
           <div className="flex items-center gap-2">
             <History className="h-4 w-4 text-ivory-500" />
             <span className="label-caps">Investigation</span>
@@ -288,7 +288,7 @@ export function HistoricalIntelligencePage() {
               description="Try a different term such as a metric, tag or incident title."
             />
           ) : (
-            <div className="divide-y divide-graphite-700/50">
+            <div className="divide-y divide-graphite-700">
               {filteredCorpus.map((incident) => (
                 <div key={incident.incident_id} className="px-4 py-3">
                   <div className="flex flex-wrap items-center gap-2">

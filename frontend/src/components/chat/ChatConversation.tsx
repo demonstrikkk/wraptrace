@@ -12,11 +12,13 @@ import {
   WifiOff,
   XCircle,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { isVerification } from "../report/VerificationGates";
 import { ApprovalDecisionNotice, ApprovalRequestCard } from "../report/ApprovalRequestCard";
-import { AssistantBubble, StreamingBubble, UserBubble } from "./ChatMessages";
+import { ChatComposer } from "./ChatComposer";
+import { ChatMessages } from "./ChatMessages";
+import type { ArtifactCollection } from "../../genui/artifacts";
 import { EventCard } from "../genui/EventCard";
 import { resolveCard } from "../../genui/registry";
 import { Badge } from "../ui/Badge";
@@ -69,8 +71,8 @@ function ActivityLog({
   }, [events.length, follow]);
 
   return (
-    <div className="mt-3 overflow-hidden rounded-sm border border-graphite-700/70 bg-graphite-950/55">
-      <div className="flex flex-wrap items-center gap-2 border-b border-graphite-700/60 bg-graphite-925/55 px-3 py-2">
+    <div className="mt-3 overflow-hidden rounded-sm border border-graphite-700 bg-graphite-950">
+      <div className="flex flex-wrap items-center gap-2 border-b border-graphite-700 bg-graphite-925 px-3 py-2">
         <span
           className={cn(
             "inline-flex items-center gap-1.5 rounded-xs border px-1.5 py-0.5 text-[10px] font-medium",
@@ -156,7 +158,7 @@ function ActivityLog({
             const node = logRef.current;
             if (node) node.scrollTop = node.scrollHeight;
           }}
-          className="w-full border-t border-graphite-700/60 bg-graphite-925/70 px-3 py-1.5 text-left text-[10px] text-brass-200 transition-colors hover:text-brass-100"
+          className="w-full border-t border-graphite-700 bg-graphite-925 px-3 py-1.5 text-left text-[10px] text-brass-200 transition-colors hover:text-brass-100"
         >
           New events are paused while you review earlier activity. Jump to latest.
         </button>
@@ -169,7 +171,7 @@ function VerificationInline({ runId, report }: { runId: string; report: NonNulla
   const verification = isVerification(report.verification) ? report.verification : null;
   if (!verification) {
     return (
-      <div className="rounded-sm border border-graphite-700/70 bg-graphite-925/50 p-3">
+      <div className="rounded-sm border border-graphite-700 bg-graphite-925 p-3">
         <div className="label-caps">Verification</div>
         <p className="mt-1 text-[11px] text-ivory-600">No verification result was recorded.</p>
       </div>
@@ -228,8 +230,8 @@ function ReportResult({ runId, report }: { runId: string; report: NonNullable<Ru
   const patch = report.patch;
 
   return (
-    <div className="mt-4 overflow-hidden rounded-sm border border-graphite-600/80 bg-graphite-925/60">
-      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-graphite-700/60 px-3.5 py-3">
+    <div className="mt-4 overflow-hidden rounded-sm border border-graphite-600/80 bg-graphite-925">
+      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-graphite-700 px-3.5 py-3">
         <div className="flex items-start gap-2.5">
           <span className="mt-0.5 flex h-7 w-7 items-center justify-center rounded-xs border border-sage-500/25 bg-sage-500/10 text-sage-200">
             <Sparkles className="h-3.5 w-3.5" />
@@ -258,19 +260,19 @@ function ReportResult({ runId, report }: { runId: string; report: NonNullable<Ru
         </div>
 
         <div className="grid gap-2 sm:grid-cols-3">
-          <div className="rounded-xs border border-graphite-700/60 bg-graphite-950/35 px-2.5 py-2">
+          <div className="rounded-xs border border-graphite-700 bg-graphite-950 px-2.5 py-2">
             <div className="text-[9px] uppercase tracking-[0.1em] text-ivory-600">Evidence</div>
             <div className="mono mt-0.5 text-sm text-ivory-100">
               {formatNumber(report.evidence.length)}
             </div>
           </div>
-          <div className="rounded-xs border border-graphite-700/60 bg-graphite-950/35 px-2.5 py-2">
+          <div className="rounded-xs border border-graphite-700 bg-graphite-950 px-2.5 py-2">
             <div className="text-[9px] uppercase tracking-[0.1em] text-ivory-600">Hypotheses</div>
             <div className="mono mt-0.5 text-sm text-ivory-100">
               {formatNumber(report.hypotheses.length)}
             </div>
           </div>
-          <div className="rounded-xs border border-graphite-700/60 bg-graphite-950/35 px-2.5 py-2">
+          <div className="rounded-xs border border-graphite-700 bg-graphite-950 px-2.5 py-2">
             <div className="text-[9px] uppercase tracking-[0.1em] text-ivory-600">Elapsed</div>
             <div className="mono mt-0.5 text-sm text-ivory-100">
               {formatDuration(report.metrics.metrics.elapsed_s)}
@@ -280,7 +282,7 @@ function ReportResult({ runId, report }: { runId: string; report: NonNullable<Ru
 
         <VerificationInline runId={runId} report={report} />
 
-        <div className="rounded-sm border border-graphite-700/70 bg-graphite-925/50 p-3">
+        <div className="rounded-sm border border-graphite-700 bg-graphite-925 p-3">
           <div className="flex flex-wrap items-center gap-2">
             <GitPullRequest className="h-3.5 w-3.5 text-ivory-500" />
             <span className="text-[11px] font-medium text-ivory-200">Patch</span>
@@ -323,7 +325,7 @@ function ReportResult({ runId, report }: { runId: string; report: NonNullable<Ru
           )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 border-t border-graphite-700/60 pt-3">
+        <div className="flex flex-wrap items-center gap-2 border-t border-graphite-700 pt-3">
           <Button asChild size="sm" variant="secondary">
             <Link to={`/investigations/${encodeURIComponent(runId)}`}>
               Open technical workspace
@@ -363,9 +365,164 @@ export interface ChatConversationProps {
   chatStreaming?: ChatPart[] | null;
   chatSending?: boolean;
   chatError?: string | null;
+  /** The run's artifact collection; its revisions keep the view pinned to the bottom. */
+  artifacts?: ArtifactCollection;
+  /** Sends a chat turn. The composer renders only when this is provided. */
+  onSend?: (message: string) => void;
+  /** Aborts the in-flight chat turn (Req 10.5). */
+  onAbort?: () => void;
+  onOpenForm?: (prompt?: string) => void;
+  composerDisabled?: boolean;
   onReload: () => void;
   onApprove: () => void;
   onReject: () => void;
+}
+
+/** Stream status phases announced to assistive technology (Req 19.3). */
+export type TurnPhase = "idle" | "started" | "stopped" | "failed" | "finished";
+
+export const STREAM_STATUS_TEXT: Record<TurnPhase, string> = {
+  idle: "",
+  started: "Assistant response started.",
+  stopped: "Assistant response stopped.",
+  failed: "Assistant response failed.",
+  finished: "Assistant response finished.",
+};
+
+/** Polite live region announcing stream status changes (Req 19.3). */
+export function StreamStatusLive({ phase }: { phase: TurnPhase }) {
+  return (
+    <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+      {STREAM_STATUS_TEXT[phase]}
+    </div>
+  );
+}
+
+interface TurnState {
+  runId: string | null;
+  phase: TurnPhase;
+  /** Parts received before the turn ended; kept when the turn is stopped or fails. */
+  parts: ChatPart[];
+  /** Message ids present when the turn started. */
+  priorIds: ReadonlySet<string>;
+  priorCount: number;
+}
+
+const IDLE_TURN: TurnState = {
+  runId: null,
+  phase: "idle",
+  parts: [],
+  priorIds: new Set(),
+  priorCount: 0,
+};
+
+/**
+ * Track the lifecycle of the latest chat turn: started, then stopped (the user
+ * aborted), failed (an error was reported) or finished.
+ */
+function useTurnOutcome({
+  runId,
+  messages,
+  streaming,
+  sending,
+  error,
+}: {
+  runId: string;
+  messages: ChatMessage[];
+  streaming: ChatPart[] | null;
+  sending: boolean;
+  error: string | null;
+}) {
+  const [turn, setTurn] = useState<TurnState>(IDLE_TURN);
+  const abortRequested = useRef(false);
+  const partsRef = useRef<ChatPart[]>([]);
+  const messagesRef = useRef(messages);
+  messagesRef.current = messages;
+  const errorRef = useRef(error);
+  errorRef.current = error;
+  const runIdRef = useRef(runId);
+  runIdRef.current = runId;
+
+  const active = sending || streaming !== null;
+  // Starts false so a view mounted mid-turn still reports the turn as started.
+  const wasActive = useRef(false);
+
+  useEffect(() => {
+    if (streaming && streaming.length > 0) partsRef.current = streaming;
+  }, [streaming]);
+
+  useEffect(() => {
+    if (active && !wasActive.current) {
+      abortRequested.current = false;
+      partsRef.current = streaming ?? [];
+      const current = messagesRef.current;
+      setTurn({
+        runId: runIdRef.current,
+        phase: "started",
+        parts: [],
+        priorIds: new Set(current.map((m) => m.id).filter((id): id is string => Boolean(id))),
+        priorCount: current.length,
+      });
+    } else if (!active && wasActive.current) {
+      const phase: TurnPhase = abortRequested.current
+        ? "stopped"
+        : errorRef.current
+          ? "failed"
+          : "finished";
+      const parts = partsRef.current;
+      setTurn((prev) =>
+        prev.runId === runIdRef.current ? { ...prev, phase, parts } : prev,
+      );
+    }
+    wasActive.current = active;
+  }, [active]);
+
+  // An error reported after the turn settled still marks it failed.
+  useEffect(() => {
+    if (!error) return;
+    setTurn((prev) =>
+      prev.runId === runIdRef.current && prev.phase === "finished"
+        ? { ...prev, phase: "failed" }
+        : prev,
+    );
+  }, [error]);
+
+  const markAbort = useCallback(() => {
+    abortRequested.current = true;
+  }, []);
+
+  const current = turn.runId === runId ? turn : IDLE_TURN;
+  return { turn: current, markAbort };
+}
+
+/**
+ * Apply the latest turn's stopped / failed state to the transcript (Req 10.9).
+ *
+ * When the backend persisted the partial assistant message it is marked in
+ * place; otherwise the parts received before the turn ended are kept as a
+ * local assistant message so nothing already shown disappears.
+ */
+export function withTurnOutcome(
+  messages: ChatMessage[],
+  turn: Pick<TurnState, "phase" | "parts" | "priorIds" | "priorCount">,
+): ChatMessage[] {
+  if (turn.phase !== "stopped" && turn.phase !== "failed") return messages;
+  const status: ChatMessage["status"] = turn.phase === "stopped" ? "stopped" : "error";
+  const index = messages.length - 1;
+  const last = messages[index];
+  const isNewAssistant =
+    last !== undefined &&
+    last.role === "assistant" &&
+    (last.id ? !turn.priorIds.has(last.id) : index >= turn.priorCount);
+  if (isNewAssistant) {
+    if (last.status === "stopped" || last.status === "error") return messages;
+    return [...messages.slice(0, index), { ...last, status }];
+  }
+  if (turn.parts.length === 0) return messages;
+  return [
+    ...messages,
+    { id: `local-${status}-turn`, role: "assistant", parts: turn.parts, status },
+  ];
 }
 
 export function ChatConversation({
@@ -383,10 +540,42 @@ export function ChatConversation({
   chatStreaming = null,
   chatSending = false,
   chatError = null,
+  artifacts,
+  onSend,
+  onAbort,
+  onOpenForm,
+  composerDisabled = false,
   onReload,
   onApprove,
   onReject,
 }: ChatConversationProps) {
+  const { turn, markAbort } = useTurnOutcome({
+    runId,
+    messages: chatMessages,
+    streaming: chatStreaming,
+    sending: chatSending,
+    error: chatError,
+  });
+  const displayMessages = useMemo(
+    () => withTurnOutcome(chatMessages, turn),
+    [chatMessages, turn],
+  );
+  const artifactKey = useMemo(
+    () =>
+      artifacts
+        ? Object.entries(artifacts)
+            .map(([id, entry]) =>
+              entry.kind === "valid" ? `${id}:${entry.envelope.revision}` : `${id}:invalid`,
+            )
+            .join(",")
+        : "",
+    [artifacts],
+  );
+  const handleAbort = useCallback(() => {
+    markAbort();
+    onAbort?.();
+  }, [markAbort, onAbort]);
+
   const report = snapshot?.final_report ?? null;
   const verification = report && isVerification(report.verification) ? report.verification : null;
   const approvalRequest = snapshot?.approval_request ?? null;
@@ -399,8 +588,8 @@ export function ChatConversation({
     return Math.max(0, (end - start) / 1000);
   }, [snapshot]);
 
-  return (
-    <div className="mx-auto w-full max-w-[880px] space-y-6 px-4 py-6 sm:px-6 lg:py-8">
+  const header = (
+    <>
       <div className="flex justify-end">
         <div className="max-w-[88%] rounded-md rounded-br-xs border border-brass-500/25 bg-brass-500/[0.07] px-4 py-3">
           <div className="flex items-center gap-2">
@@ -426,6 +615,12 @@ export function ChatConversation({
             <span className="ml-auto text-[10px] text-ivory-600">
               {snapshot?.created_at ? timeAgo(snapshot.created_at) : "Loading record"}
             </span>
+            <Button asChild size="xs" variant="ghost">
+              <Link to={`/investigations/${encodeURIComponent(runId)}`}>
+                Open investigation
+                <ArrowUpRight className="h-3 w-3" aria-hidden="true" />
+              </Link>
+            </Button>
           </div>
 
           {error && !snapshot ? (
@@ -444,7 +639,7 @@ export function ChatConversation({
               </Callout>
             </div>
           ) : loading && !snapshot ? (
-            <div className="mt-3 rounded-sm border border-graphite-700/70 bg-graphite-925/50 p-4">
+            <div className="mt-3 rounded-sm border border-graphite-700 bg-graphite-925 p-4">
               <SkeletonRows rows={4} />
             </div>
           ) : !snapshot ? (
@@ -515,7 +710,7 @@ export function ChatConversation({
                 </div>
               )}
 
-              <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-graphite-700/50 pt-2 text-[9px] uppercase tracking-[0.1em] text-ivory-600">
+              <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-graphite-700 pt-2 text-[9px] uppercase tracking-[0.1em] text-ivory-600">
                 <span>Started {formatDateTime(snapshot.created_at)}</span>
                 {snapshot.finished_at ? <span>Finished {formatDateTime(snapshot.finished_at)}</span> : null}
                 {snapshot.persisted ? <span>Persisted record</span> : <span>Active session</span>}
@@ -525,25 +720,40 @@ export function ChatConversation({
         </div>
       </div>
 
-      {chatMessages.map((msg, index) => {
-        const key = msg.id ?? `${msg.role}-${msg.ts ?? index}`;
-        return msg.role === "user" ? (
-          <UserBubble key={key} message={msg} />
-        ) : (
-          <AssistantBubble key={key} message={msg} />
-        );
-      })}
+    </>
+  );
 
-      {chatStreaming ? (
-        <StreamingBubble parts={chatStreaming} />
-      ) : chatSending ? (
-        <StreamingBubble parts={[]} />
-      ) : null}
-
-      {chatError ? (
-        <Callout tone="danger" title="Chat request failed">
-          {chatError}
-        </Callout>
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <ChatMessages
+        messages={displayMessages}
+        streamingParts={chatStreaming}
+        sending={chatSending}
+        live={stream.state === "live"}
+        contentKey={artifactKey}
+        header={header}
+        footer={
+          chatError ? (
+            <Callout tone="danger" title="Chat request failed">
+              {chatError}
+            </Callout>
+          ) : null
+        }
+      />
+      <StreamStatusLive phase={turn.phase} />
+      {onSend ? (
+        <div className="relative shrink-0">
+          <ChatComposer
+            onSubmit={onSend}
+            onOpenForm={onOpenForm}
+            disabled={composerDisabled}
+            sending={chatSending}
+            streaming={chatStreaming !== null}
+            onAbort={onAbort ? handleAbort : undefined}
+            runId={runId}
+            status={snapshot?.status}
+          />
+        </div>
       ) : null}
     </div>
   );

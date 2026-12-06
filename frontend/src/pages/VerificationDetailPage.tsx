@@ -360,7 +360,7 @@ export function VerificationDetailPage() {
                   description="Evidence attached by the verifier to the failing gates."
                   icon={<TriangleAlert className="h-4 w-4" />}
                 />
-                <ul className="divide-y divide-graphite-700/50">
+                <ul className="divide-y divide-graphite-700">
                   {verification.failure_evidence_ids.map((id) => (
                     <li key={id} className="px-4 py-2.5">
                       <span className="mono text-[11px] text-ivory-400">{id}</span>

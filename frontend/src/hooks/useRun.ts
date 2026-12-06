@@ -11,6 +11,7 @@ import type {
   StreamStatus,
   TimelineEvent,
 } from "../types/api";
+import type { ArtifactCollection } from "../genui/artifacts";
 import { useDataMode } from "../data/DataModeProvider";
 import {
   acquireRun,
@@ -27,6 +28,9 @@ export interface UseRunResult {
   snapshot: RunSnapshot | null;
   events: TimelineEvent[];
   chat: ChatMessage[];
+  /** The run's artifact collection from the shared RunStore entry. */
+  artifacts: ArtifactCollection;
+  artifactsLoaded: boolean;
   loading: boolean;
   error: string | null;
   stream: StreamStatus;
@@ -83,6 +87,8 @@ export function useRun(runId: string | undefined): UseRunResult {
     snapshot: entry.snapshot,
     events: entry.events,
     chat: entry.chat,
+    artifacts: entry.artifacts,
+    artifactsLoaded: entry.artifactsLoaded,
     loading: entry.loading || (Boolean(runId) && entry.snapshot === null && entry.error === null),
     error: entry.error,
     stream: entry.stream,

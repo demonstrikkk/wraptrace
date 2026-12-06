@@ -24,7 +24,7 @@ export function Tabs<T extends string>({
       role="tablist"
       aria-label={ariaLabel}
       className={cn(
-        "flex items-center gap-1 overflow-x-auto rounded-sm border border-graphite-700/70 bg-graphite-925/60 p-1 no-scrollbar",
+        "flex items-center gap-1 overflow-x-auto rounded-sm border border-graphite-700 bg-graphite-925 p-1 no-scrollbar",
         className,
       )}
     >
@@ -38,9 +38,9 @@ export function Tabs<T extends string>({
             aria-selected={active}
             onClick={() => onChange(item.value)}
             className={cn(
-              "inline-flex shrink-0 items-center gap-1.5 rounded-xs px-2.5 py-1.5 text-xs font-medium transition-colors",
+              "focus-ring inline-flex shrink-0 items-center gap-1.5 rounded-xs px-2.5 py-1.5 text-xs font-medium transition-colors",
               active
-                ? "bg-graphite-750 text-brass-100 shadow-[inset_0_0_0_1px_rgba(197,154,63,0.22)]"
+                ? "bg-graphite-750 text-brass-100 ring-1 ring-inset ring-brass-400/25"
                 : "text-ivory-500 hover:bg-graphite-850 hover:text-ivory-200",
             )}
           >

@@ -1,4 +1,6 @@
 import type { WarpTraceClient } from "../api/client";
+import { reduceArtifact, toEntry } from "../genui/artifacts";
+import type { ArtifactCollection } from "../genui/artifacts";
 import { describeApiError } from "../lib/errors";
 import type {
   ChatMessage,
@@ -27,6 +29,8 @@ export interface RunEntry {
   runId: string;
   snapshot: RunSnapshot | null;
   events: TimelineEvent[];
+  artifacts: ArtifactCollection;
+  artifactsLoaded: boolean;
   chat: ChatMessage[];
   loading: boolean;
   error: string | null;
@@ -48,6 +52,8 @@ const EMPTY_ENTRY: RunEntry = {
   runId: "",
   snapshot: null,
   events: [],
+  artifacts: {},
+  artifactsLoaded: false,
   chat: [],
   loading: false,
   error: null,
@@ -58,6 +64,7 @@ const EMPTY_ENTRY: RunEntry = {
 const entries = new Map<string, RunEntry>();
 const runtimes = new Map<string, RunRuntime>();
 const listeners = new Map<string, Set<() => void>>();
+const artifactLoadInFlight = new Set<string>();
 
 function runtimeFor(runId: string): RunRuntime {
   let runtime = runtimes.get(runId);
@@ -131,6 +138,23 @@ export function mergeRunEvents(
   return sortEvents([...map.values()]);
 }
 
+/**
+ * Validates and merges one raw artifact value into the given run's artifact
+ * collection. Every call site (live stream events, replayed events, chat
+ * stream frames) already has the target `runId` in scope, so it is taken
+ * explicitly rather than guessed from the raw payload.
+ *
+ * Notifies subscribers only when the collection reference actually changes,
+ * since `reduceArtifact` returns the same reference on a no-op.
+ */
+export function applyArtifact(runId: string, raw: unknown): void {
+  const entry = toEntry(raw);
+  if (entry === null) return;
+  const current = getRunEntry(runId).artifacts;
+  const next = reduceArtifact(current, entry);
+  if (next !== current) update(runId, { artifacts: next });
+}
+
 function startStreaming(runId: string, client: WarpTraceClient): void {
   const runtime = runtimeFor(runId);
   if (runtime.unsubscribe) return;
@@ -144,6 +168,10 @@ function startStreaming(runId: string, client: WarpTraceClient): void {
       if (TERMINAL_STATUSES.has(snapshot.status)) stopStreaming(runId);
     },
     onEvent: (event) => {
+      if (event.node === "artifact") {
+        applyArtifact(runId, event.artifact);
+        return;
+      }
       const current = getRunEntry(runId).events;
       update(runId, { events: mergeRunEvents(current, [event]) });
     },
@@ -203,8 +231,18 @@ async function load(runId: string, client: WarpTraceClient, force: boolean): Pro
   }
 
   if (eventsResult.status === "fulfilled" && eventsResult.value.length > 0) {
-    const current = getRunEntry(runId).events;
-    update(runId, { events: mergeRunEvents(current, eventsResult.value) });
+    const nonArtifact: TimelineEvent[] = [];
+    for (const event of eventsResult.value) {
+      if (event.node === "artifact") {
+        applyArtifact(runId, event.artifact);
+      } else {
+        nonArtifact.push(event);
+      }
+    }
+    if (nonArtifact.length > 0) {
+      const current = getRunEntry(runId).events;
+      update(runId, { events: mergeRunEvents(current, nonArtifact) });
+    }
   }
   if (chatResult.status === "fulfilled") {
     update(runId, { chat: chatResult.value });
@@ -258,6 +296,30 @@ export function acquireRun(runId: string, client: WarpTraceClient): () => void {
       runtime.unsubscribe = null;
     }
   };
+}
+
+/**
+ * Fetches the run's archived events, applies every `node === "artifact"`
+ * event into the run's artifact collection and marks `artifactsLoaded`.
+ * Guarded by an in-flight set so concurrent callers (e.g. several
+ * Artifact_Renderer instances mounting for the same run) share one fetch.
+ */
+export async function loadRunArtifacts(
+  runId: string,
+  client: WarpTraceClient,
+): Promise<void> {
+  if (artifactLoadInFlight.has(runId)) return;
+  if (getRunEntry(runId).artifactsLoaded) return;
+  artifactLoadInFlight.add(runId);
+  try {
+    const events = await client.getArchivedEvents(runId);
+    for (const event of events) {
+      if (event.node === "artifact") applyArtifact(runId, event.artifact);
+    }
+    update(runId, { artifactsLoaded: true });
+  } finally {
+    artifactLoadInFlight.delete(runId);
+  }
 }
 
 export function reloadRun(runId: string, client: WarpTraceClient): void {

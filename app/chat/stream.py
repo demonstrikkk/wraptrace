@@ -13,11 +13,16 @@ Everything here is transport. Prompts, tools and the approval boundary stay in
 from __future__ import annotations
 
 import asyncio
+import json
+import logging
 from dataclasses import dataclass, field
 from typing import Any, AsyncIterator, Callable
 
 from app.nodes.debate.parsing import content_text
 from app.chat import store as chat_store
+from app.graph.artifacts import redact
+
+log = logging.getLogger(__name__)
 
 #: Child-run nodes that are meaningful to a human watching the investigation.
 #: Anything not listed here (evidence fragments, raw tool calls) is deliberately
@@ -61,6 +66,8 @@ class StreamAccumulator:
     spawned_run_id: str | None = None
     usage: dict[str, Any] = field(default_factory=dict)
     last_message: Any = None
+    _progress_seqs: dict[str, set[int]] = field(default_factory=dict)
+    _artifact_ids: set[str] = field(default_factory=set)
 
     def _open_text_part(self) -> dict[str, Any] | None:
         if self.parts:
@@ -99,8 +106,9 @@ class StreamAccumulator:
         self,
         call_id: str,
         *,
-        ok: bool,
+        ok: bool = True,
         summary: str | None = None,
+        error: str | None = None,
         output: Any = None,
         spawned_run_id: str | None = None,
     ) -> None:
@@ -110,12 +118,43 @@ class StreamAccumulator:
             self.parts.append(part)
             self.tool_parts[call_id] = part
         part["state"] = "output-available" if ok else "error"
+        part["ok"] = ok
         if summary is not None:
             part["summary"] = summary
+        if error:
+            part["error"] = error
         if spawned_run_id:
             part["spawnedRunId"] = spawned_run_id
         if output is not None:
             part["output"] = output
+        seqs = self._progress_seqs.get(call_id)
+        if seqs:
+            part["progressSeqs"] = sorted(seqs)
+
+    def add_progress_seq(self, call_id: str, seq: int) -> None:
+        part = self.tool_parts.get(call_id)
+        if part is None:
+            return
+        seqs = self._progress_seqs.setdefault(call_id, set())
+        seqs.add(seq)
+        part["progressSeqs"] = sorted(seqs)
+
+    def add_artifact_ref(
+        self,
+        artifact_id: str,
+        artifact_type: str,
+        run_id: str,
+        owner_call_id: str | None = None,
+    ) -> None:
+        if artifact_id in self._artifact_ids:
+            return
+        self._artifact_ids.add(artifact_id)
+        part = chat_store.artifact_part(
+            artifact_id=artifact_id, artifact_type=artifact_type, run_id=run_id
+        )
+        if owner_call_id:
+            part["ownerCallId"] = owner_call_id
+        self.parts.append(part)
 
     def final_parts(self) -> list[dict[str, Any]]:
         cleaned: list[dict[str, Any]] = []
@@ -144,6 +183,15 @@ def _progress_message(event: dict[str, Any]) -> str:
 def activity_text(event: dict[str, Any]) -> str:
     message = event.get("message")
     return message if isinstance(message, str) and message.strip() else ""
+
+
+def _event_payload(event: dict[str, Any]) -> dict[str, Any]:
+    """Event fields beyond the envelope the frontend already has (Req 2.3)."""
+    return {
+        k: v
+        for k, v in event.items()
+        if k not in {"ts", "run_id", "node", "message", "seq"}
+    }
 
 
 async def stream_agent(
@@ -184,24 +232,61 @@ async def stream_agent(
     seen_progress: set[str] = set()
     active_tools: set[str] = set()
 
-    def drain_progress() -> list[tuple[str, dict[str, Any]]]:
+    def drain_progress(owner_call_id: str | None = None) -> list[tuple[str, dict[str, Any]]]:
+        # ``owner_call_id`` identifies which chat tool call spawned the child
+        # run whose events are being drained, so artifact frames and progress
+        # seq bookkeeping can be attributed to the right tool part. There is a
+        # single live tool per turn today, so callers pass the one active
+        # ``call_id`` (or ``None`` before any tool has started).
         frames: list[tuple[str, dict[str, Any]]] = []
         for child_id in list(child_runs):
             session = resolve_session(child_id)
             if session is None:
                 continue
             context = getattr(session, "context", None)
+            if owner_call_id is not None:
+                # Tag the child's emitter with the chat tool call that spawned
+                # it so its Artifact envelopes carry ``owner_call_id`` (Req 4.4
+                # correlation) and so a later failure on this call can resolve
+                # which emitter(s) to fail_open.
+                emitter = getattr(context, "artifact_emitter", None)
+                if emitter is not None and emitter.owner_call_id is None:
+                    emitter.owner_call_id = owner_call_id
             emitted = list(getattr(context, "emitted_events", []) or [])
             index = progress_cursor.get(child_id, 0)
             for event in emitted[index:]:
                 node = str(event.get("node") or "")
-                label = PROGRESS_NODES.get(node)
-                if not label:
-                    continue
                 key = f"{child_id}:{event.get('seq')}:{node}"
                 if key in seen_progress:
                     continue
                 seen_progress.add(key)
+
+                if node == "artifact":
+                    # Artifact events bypass the PROGRESS_NODES label filter
+                    # entirely (Req 2.4).
+                    env = event.get("artifact")
+                    if isinstance(env, dict) and isinstance(env.get("id"), str):
+                        accumulator.add_artifact_ref(
+                            env["id"],
+                            str(env.get("type", "")),
+                            str(env.get("run_id", "")),
+                            owner_call_id,
+                        )
+                        frames.append(
+                            (
+                                "artifact",
+                                {"artifact": env, "call_id": owner_call_id},
+                            )
+                        )
+                    continue
+
+                label = PROGRESS_NODES.get(node)
+                if not label:
+                    continue
+                if owner_call_id is not None:
+                    # Best-effort: no-ops safely when there is no matching
+                    # tool part for this call id.
+                    accumulator.add_progress_seq(owner_call_id, event["seq"])
                 frames.append(
                     (
                         "tool.progress",
@@ -211,6 +296,8 @@ async def stream_agent(
                             "label": label,
                             "message": _progress_message(event),
                             "ts": event.get("ts"),
+                            "seq": event.get("seq"),
+                            "payload": _event_payload(event),
                         },
                     )
                 )
@@ -277,22 +364,40 @@ async def stream_agent(
                 summary, spawned = _tool_summary(output)
                 if spawned and accumulator.spawned_run_id is None:
                     accumulator.spawned_run_id = spawned
+                ok, err = _tool_outcome(output)
                 accumulator.finish_tool(
                     call_id,
-                    ok=True,
+                    ok=ok,
                     summary=summary,
+                    error=err,
                     output={"summary": summary},
                     spawned_run_id=spawned,
                 )
-                yield (
-                    "tool.result",
-                    {
-                        "call_id": call_id,
-                        "ok": True,
-                        "summary": summary,
-                        "spawned_run_id": spawned,
-                    },
-                )
+                result_payload: dict[str, Any] = {
+                    "call_id": call_id,
+                    "ok": ok,
+                    "summary": summary,
+                    "spawned_run_id": spawned,
+                }
+                if err is not None:
+                    result_payload["error"] = err
+                yield ("tool.result", result_payload)
+                if not ok:
+                    _fail_open_children(child_runs, resolve_session, err)
+                    for frame in drain_progress(call_id):
+                        yield frame
+
+            elif kind == "on_tool_error":
+                run_id = item.get("run_id")
+                if run_id:
+                    active_tools.discard(str(run_id))
+                call_id = str(run_id or item.get("name") or "")
+                err = redact(str(data.get("error")))
+                accumulator.finish_tool(call_id, ok=False, error=err)
+                yield ("tool.result", {"call_id": call_id, "ok": False, "error": err})
+                _fail_open_children(child_runs, resolve_session, err)
+                for frame in drain_progress(call_id):
+                    yield frame
 
             elif kind == "on_chat_model_end":
                 output = data.get("output")
@@ -307,6 +412,54 @@ async def stream_agent(
             await task
         except (asyncio.CancelledError, Exception):  # noqa: BLE001 - teardown only
             pass
+
+
+def _fail_open_children(
+    child_runs: list[str],
+    resolve_session: Callable[[str], Any | None],
+    reason: str | None,
+) -> None:
+    """Fail every open Artifact on known child runs after a tool failure (Req 4.4).
+
+    The current chat agent runs a single live tool per turn, so there is no
+    per-call child-run correlation yet: every child run started during the
+    turn is treated as belonging to the failed call. Emission must never
+    crash the stream, so each child is isolated in its own try/except.
+    """
+    for child_id in list(child_runs):
+        try:
+            session = resolve_session(child_id)
+            context = getattr(session, "context", None)
+            emitter = getattr(context, "artifact_emitter", None)
+            if emitter is None:
+                continue
+            emitter.fail_open(reason=reason or "tool reported an error")
+        except Exception:  # noqa: BLE001 - artifact emission must never crash the stream
+            log.exception("fail_open failed for child run %s", child_id)
+
+
+def _tool_outcome(output: Any) -> tuple[bool, str | None]:
+    """Detect whether a tool's output represents a failure (Req 4.1-4.3).
+
+    Returns ``(ok, redacted_error)``. ``ok`` is False when the output is a
+    LangChain ``ToolMessage`` whose ``status`` is ``"error"``, or when its
+    (possibly JSON-encoded) content is a dict shaped like an error.
+    """
+    status = getattr(output, "status", None)
+    content = getattr(output, "content", output)
+    if isinstance(content, str):
+        try:
+            data = json.loads(content)
+        except (ValueError, TypeError):
+            data = None
+    else:
+        data = content
+    if isinstance(data, dict):
+        if data.get("status") == "error" or "error" in data:
+            return False, redact(str(data.get("error") or "tool reported an error"))
+    if status == "error":
+        return False, redact(str(content)[:2000])
+    return True, None
 
 
 def _tool_label(name: str) -> str:

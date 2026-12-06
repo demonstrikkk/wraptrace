@@ -1,6 +1,8 @@
 import type {
   ApprovalDecision,
+  ArtifactEnvelope,
   ChatMessage,
+  ChatPart,
   ChatReplyResponse,
   ChatStreamHandlers,
   CreateRunPayload,
@@ -27,6 +29,7 @@ import {
   mockMarkdownByRun,
   summarizeSnapshot,
 } from "./data/mockData";
+import { fixtureArtifacts } from "./artifactFixtures";
 
 function clone<T>(value: T): T {
   return structuredClone(value);
@@ -36,15 +39,171 @@ function delay(ms: number): Promise<void> {
   return new Promise((resolve) => window.setTimeout(resolve, ms));
 }
 
+// ---------------------------------------------------------------------------
+// Cancellable timers. Every simulated push (pipeline progress, artifact
+// replay, approval completion, chat frames) goes through `schedule`, so tests
+// can drive them with fake timers and `cancelMockTimers()` stops all of them.
+// ---------------------------------------------------------------------------
+
+const pendingTimers = new Set<number>();
+
+function schedule(fn: () => void, ms: number): number {
+  const id = window.setTimeout(() => {
+    pendingTimers.delete(id);
+    fn();
+  }, ms);
+  pendingTimers.add(id);
+  return id;
+}
+
+/** Clears every pending simulated push scheduled by the mock client. */
+export function cancelMockTimers(): void {
+  for (const id of pendingTimers) window.clearTimeout(id);
+  pendingTimers.clear();
+}
+
+function abortError(): DOMException {
+  return new DOMException("The operation was aborted.", "AbortError");
+}
+
+function wait(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(abortError());
+      return;
+    }
+    const onAbort = () => {
+      window.clearTimeout(id);
+      pendingTimers.delete(id);
+      reject(abortError());
+    };
+    const id = schedule(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Demo-mode artifacts (design §5.3).
+// ---------------------------------------------------------------------------
+
+const ARTIFACT_RUN_ID = /^[A-Za-z0-9_-]+$/;
+
+/** Delay between frames in the mock chat stream. */
+export const MOCK_CHAT_FRAME_MS = 40;
+
+/**
+ * Deterministic replay order for a run's fixture artifacts: every type's r1,
+ * then every type's r2, then every type's r3, so each card moves
+ * pending → streaming → complete in revision order. Empty when `runId` cannot
+ * produce valid envelopes (the approval endpoint must match the allow-list).
+ */
+export function mockArtifactReplay(runId: string): ArtifactEnvelope[] {
+  if (!ARTIFACT_RUN_ID.test(runId)) return [];
+  const sequences = fixtureArtifacts(runId);
+  const depth = Math.max(0, ...sequences.map((seq) => seq.length));
+  const ordered: ArtifactEnvelope[] = [];
+  for (let index = 0; index < depth; index += 1) {
+    for (const seq of sequences) {
+      const envelope = seq[index];
+      if (envelope) ordered.push(envelope);
+    }
+  }
+  return ordered;
+}
+
+/** Complete approval revision 4 recording the operator's decision. */
+export function mockApprovalDecisionArtifact(
+  runId: string,
+  approved: boolean,
+  approver?: string,
+): ArtifactEnvelope | null {
+  if (!ARTIFACT_RUN_ID.test(runId)) return null;
+  const approval = fixtureArtifacts(runId).find((seq) => seq[0]?.type === "approval");
+  const last = approval?.[approval.length - 1];
+  if (!last) return null;
+  return {
+    ...last,
+    status: "complete",
+    revision: last.revision + 1,
+    payload: {
+      ...last.payload,
+      decision: approved ? "approved" : "rejected",
+      ...(approver ? { approver } : {}),
+    },
+    // A decided approval has nothing left to act on.
+    actions: [],
+  };
+}
+
+function artifactParts(runId: string): ChatPart[] {
+  const seen = new Set<string>();
+  const parts: ChatPart[] = [];
+  for (const envelope of mockArtifactReplay(runId)) {
+    if (seen.has(envelope.id)) continue;
+    seen.add(envelope.id);
+    parts.push({ type: "artifact", artifactId: envelope.id, artifactType: envelope.type, runId });
+  }
+  return parts;
+}
+
+function maxSeq(bucket: TimelineEvent[]): number {
+  let max = -1;
+  for (const event of bucket) {
+    if (typeof event.seq === "number" && event.seq > max) max = event.seq;
+  }
+  return max;
+}
+
+function artifactEvent(runId: string, envelope: ArtifactEnvelope, seq: number): TimelineEvent {
+  return {
+    ts: new Date().toISOString(),
+    run_id: runId,
+    node: "artifact",
+    message: `${envelope.type} ${envelope.status}`,
+    seq,
+    artifact: clone(envelope),
+  };
+}
+
+/**
+ * Seeds archived artifact events for bundled runs that reached the approval
+ * gate, so `getArchivedEvents` (and therefore `loadRunArtifacts`) returns
+ * cards for them. Decided runs also get the approval revision 4.
+ */
+function seedArtifactEvents(snapshot: RunSnapshot, bucket: TimelineEvent[]): TimelineEvent[] {
+  if (!snapshot.approval_request && !snapshot.approval_decision) return bucket;
+  const runId = snapshot.run_id;
+  const envelopes = mockArtifactReplay(runId);
+  if (snapshot.approval_decision) {
+    const decided = mockApprovalDecisionArtifact(
+      runId,
+      snapshot.approval_decision.approved,
+      snapshot.approval_decision.approver,
+    );
+    if (decided) envelopes.push(decided);
+  }
+  let seq = maxSeq(bucket);
+  return [...bucket, ...envelopes.map((envelope) => artifactEvent(runId, envelope, (seq += 1)))];
+}
+
 const snapshots = new Map<string, RunSnapshot>(
   initialSnapshots.map((snapshot) => [snapshot.run_id, clone(snapshot)]),
 );
 const events = new Map<string, TimelineEvent[]>(
-  Object.entries(initialEvents).map(([runId, entries]) => [runId, clone(entries)]),
+  Object.entries(initialEvents).map(([runId, entries]) => {
+    const snapshot = snapshots.get(runId);
+    const bucket = clone(entries);
+    return [runId, snapshot ? seedArtifactEvents(snapshot, bucket) : bucket];
+  }),
 );
 const listeners = new Map<string, Set<RunEventHandlers>>();
 const simulationStarted = new Set<string>();
 const chatThreads = new Map<string, ChatMessage[]>();
+/** Runs whose chat stream has already replayed the fixture artifacts. */
+const chatArtifactsStreamed = new Set<string>();
 
 let mockMessageSeq = 0;
 
@@ -57,7 +216,8 @@ function appendMockChat(
   runId: string,
   message: string,
   snapshot: RunSnapshot,
-): { reply: string; updated: ChatMessage[]; messageId: string } {
+  extraParts: ChatPart[] = [],
+): { reply: string; updated: ChatMessage[]; messageId: string; parts: ChatPart[] } {
   const existing = chatThreads.get(runId) ?? [];
   const now = new Date().toISOString();
   const diag = snapshot.final_report?.diagnosis;
@@ -70,20 +230,21 @@ function appendMockChat(
   ].filter(Boolean);
   const reply = replyLines.join("\n");
   const messageId = nextMessageId();
+  const parts: ChatPart[] = [{ type: "text", text: reply }, ...extraParts];
   const updated: ChatMessage[] = [
     ...existing,
     { id: nextMessageId(), role: "user", parts: [{ type: "text", text: message }], content: message, ts: now },
     {
       id: messageId,
       role: "assistant",
-      parts: [{ type: "text", text: reply }],
+      parts,
       content: reply,
       mode: "fixture",
       ts: now,
     },
   ];
   chatThreads.set(runId, updated);
-  return { reply, updated, messageId };
+  return { reply, updated, messageId, parts };
 }
 
 function emitSnapshot(runId: string): void {
@@ -119,6 +280,15 @@ function pushMockEvent(runId: string, node: string, message: string, extra: Reco
   });
 }
 
+function nextEventSeq(runId: string): number {
+  return maxSeq(events.get(runId) ?? []) + 1;
+}
+
+/** Appends one `node: "artifact"` event, as the backend's ArtifactEmitter does. */
+function pushArtifactEvent(runId: string, envelope: ArtifactEnvelope): void {
+  emitEvent(runId, artifactEvent(runId, envelope, nextEventSeq(runId)));
+}
+
 function schedulePipelineSimulation(runId: string): void {
   if (simulationStarted.has(runId)) return;
   simulationStarted.add(runId);
@@ -142,16 +312,26 @@ function schedulePipelineSimulation(runId: string): void {
     ["approval_gate", "human review required before promotion"],
   ] as const;
 
+  // Spread the fixture artifact revisions across the progress steps in replay
+  // order: step k carries the artifacts whose index maps to k.
+  const replay = mockArtifactReplay(runId);
+  const artifactsByStep = progress.map(() => [] as ArtifactEnvelope[]);
+  replay.forEach((envelope, index) => {
+    const step = Math.floor((index * progress.length) / replay.length);
+    artifactsByStep[step]?.push(envelope);
+  });
+
   progress.forEach(([node, message], index) => {
-    window.setTimeout(() => {
+    schedule(() => {
       pushMockEvent(runId, node, message, {
-        seq: index,
+        seq: nextEventSeq(runId),
         ...(node === "patch_proposal" ? { files: ["configs/train.yaml"] } : {}),
       });
+      for (const envelope of artifactsByStep[index] ?? []) pushArtifactEvent(runId, envelope);
     }, 220 * (index + 1));
   });
 
-  window.setTimeout(() => {
+  schedule(() => {
     const snapshot = snapshots.get(runId);
     if (!snapshot) return;
     const base = snapshots.get("WT-001")?.approval_request;
@@ -188,7 +368,7 @@ function schedulePipelineSimulation(runId: string): void {
 function completeMockDecision(runId: string, approved: boolean): void {
   const snapshot = snapshots.get(runId);
   if (!snapshot) return;
-  window.setTimeout(() => {
+  schedule(() => {
     const promotable = snapshot.lifecycle?.verification_status === "PASS";
     const report = buildMockReport(
       runId,
@@ -319,6 +499,7 @@ export const mockClient: WarpTraceClient = {
     const snapshot: RunSnapshot = {
       run_id: runId,
       status: "running",
+      parent_run_id: null,
       run_mode: runMode,
       layer_modes: layerModes,
       tools_mode: tools,
@@ -334,7 +515,7 @@ export const mockClient: WarpTraceClient = {
     };
     snapshots.set(runId, snapshot);
     events.set(runId, []);
-    window.setTimeout(() => schedulePipelineSimulation(runId), 150);
+    schedule(() => schedulePipelineSimulation(runId), 150);
     return clone(snapshot);
   },
   async decideApproval(runId: string, decision: ApprovalDecision): Promise<RunSnapshot> {
@@ -354,8 +535,10 @@ export const mockClient: WarpTraceClient = {
     pushMockEvent(runId, "approval_gate", `patch ${label} by ${decision.approver}`, {
       approver: decision.approver,
     });
+    const decided = mockApprovalDecisionArtifact(runId, decision.approved, decision.approver);
+    if (decided) pushArtifactEvent(runId, decided);
     if (decision.approved) {
-      window.setTimeout(() => {
+      schedule(() => {
         pushMockEvent(
           runId,
           promotable ? "promote_patch" : "final_report",
@@ -394,19 +577,40 @@ export const mockClient: WarpTraceClient = {
     runId: string,
     message: string,
     handlers: ChatStreamHandlers,
+    signal?: AbortSignal,
   ): Promise<void> {
-    await delay(80);
+    await wait(80, signal);
     const snapshot = snapshots.get(runId);
     if (!snapshot) throw new ApiError(404, `run ${runId} not found`);
 
-    const { reply, updated, messageId } = appendMockChat(runId, message, snapshot);
+    // The first streamed reply in a run replays the fixture artifacts; later
+    // replies would only repeat the same revisions, which the reducer ignores.
+    const replay = chatArtifactsStreamed.has(runId) ? [] : mockArtifactReplay(runId);
+    if (replay.length > 0) chatArtifactsStreamed.add(runId);
+
+    const { reply, updated, messageId, parts } = appendMockChat(
+      runId,
+      message,
+      snapshot,
+      replay.length > 0 ? artifactParts(runId) : [],
+    );
     handlers.onStart?.({ message_id: messageId, run_id: runId, mode: "fixture" });
-    // Demo mode has no model, so the summary arrives in one frame and is
-    // labelled as fixture content rather than pretending to be token-stretched.
-    handlers.onTextDelta?.(reply);
+    // Demo mode has no model: the summary arrives line by line (labelled as
+    // fixture content), interleaved with artifact frames in replay order.
+    const lines = reply.split("\n").map((line, index, all) =>
+      index < all.length - 1 ? `${line}\n` : line,
+    );
+    const frames = Math.max(lines.length, replay.length);
+    for (let index = 0; index < frames; index += 1) {
+      const line = lines[index];
+      if (line !== undefined) handlers.onTextDelta?.(line);
+      const envelope = replay[index];
+      if (envelope) handlers.onArtifact?.({ artifact: clone(envelope), call_id: null });
+      if (index < frames - 1) await wait(MOCK_CHAT_FRAME_MS, signal);
+    }
     handlers.onDone?.({
       message_id: messageId,
-      parts: [{ type: "text", text: reply }],
+      parts: clone(parts),
       mode: "fixture",
       spawned_run_id: null,
       messages: updated,

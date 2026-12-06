@@ -99,7 +99,6 @@ function LandingFallback() {
 export default function App() {
   const { mode } = useDataMode();
   const { pathname } = useLocation();
-  const isChat = pathname === "/" || pathname === "/chat" || pathname.startsWith("/chat/");
 
   if (pathname === "/landing") {
     return (
@@ -107,21 +106,6 @@ export default function App() {
         <ScrollToTop />
         <Suspense fallback={<LandingFallback />}>
           <LandingPage />
-        </Suspense>
-      </>
-    );
-  }
-
-  if (isChat) {
-    return (
-      <>
-        <ScrollToTop />
-        <Suspense fallback={<LandingFallback />}>
-          <Routes>
-            <Route path="/" element={<ChatWorkspacePage />} />
-            <Route path="/chat" element={<ChatWorkspacePage />} />
-            <Route path="/chat/:runId" element={<ChatWorkspacePage />} />
-          </Routes>
         </Suspense>
       </>
     );
@@ -135,6 +119,9 @@ export default function App() {
         <Suspense fallback={<RouteFallback />}>
           <ScrollToTop />
           <Routes>
+            <Route path="/" element={<ChatWorkspacePage />} />
+            <Route path="/chat" element={<ChatWorkspacePage />} />
+            <Route path="/chat/:runId" element={<ChatWorkspacePage />} />
             <Route path="/overview" element={<OverviewPage />} />
             <Route path="/investigations" element={<InvestigationsPage />} />
             <Route path="/investigations/:runId" element={<InvestigationWorkspacePage />} />

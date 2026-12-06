@@ -1,22 +1,22 @@
 import type { Config } from "tailwindcss";
 
+/**
+ * Colour tokens are CSS variables declared in `src/index.css` (`:root`) as
+ * space-separated RGB channels, so Tailwind opacity modifiers such as
+ * `bg-graphite-900/80` keep working.
+ */
+const token = (name: string) => `rgb(var(--${name}) / <alpha-value>)`;
+
+const scale = (family: string, steps: number[]) =>
+  Object.fromEntries(steps.map((step) => [step, token(`${family}-${step}`)]));
+
 export default {
   darkMode: ["class"],
   content: ["./index.html", "./src/**/*.{ts,tsx}"],
   theme: {
     extend: {
       colors: {
-        graphite: {
-          950: "#0a0b0d",
-          925: "#0d0f12",
-          900: "#101317",
-          850: "#14181d",
-          800: "#191e24",
-          750: "#1e242b",
-          700: "#252c34",
-          600: "#333c46",
-          500: "#47525e",
-        },
+        graphite: scale("graphite", [950, 925, 900, 850, 800, 750, 700, 600, 500, 400, 300, 200, 100, 50]),
         ivory: {
           50: "#faf7f0",
           100: "#f2ecdf",
@@ -26,33 +26,10 @@ export default {
           500: "#8a7f70",
           600: "#6a6156",
         },
-        brass: {
-          50: "#fbf4e2",
-          100: "#f4e6c1",
-          200: "#e8cd8f",
-          300: "#d7b05d",
-          400: "#c59a3f",
-          500: "#a97d2f",
-          600: "#876127",
-        },
-        sage: {
-          50: "#eef5ef",
-          100: "#d9e8dc",
-          200: "#b6d1bb",
-          300: "#8fb598",
-          400: "#6b9876",
-          500: "#4f7b5c",
-          600: "#3e6249",
-        },
-        rust: {
-          50: "#fbeeeb",
-          100: "#f4d5cf",
-          200: "#e5a99d",
-          300: "#d5806f",
-          400: "#c46452",
-          500: "#a84d3d",
-          600: "#863c30",
-        },
+        brass: scale("brass", [50, 100, 200, 300, 400, 500, 600]),
+        sage: scale("sage", [50, 100, 200, 300, 400, 500, 600]),
+        rust: scale("rust", [50, 100, 200, 300, 400, 500, 600]),
+        focus: "var(--focus-ring)",
         steel: {
           100: "#d6e0e8",
           200: "#b3c2cf",
@@ -63,7 +40,8 @@ export default {
       },
       fontFamily: {
         sans: [
-          "Inter",
+          "Geist",
+          "Geist Sans",
           "ui-sans-serif",
           "system-ui",
           "-apple-system",
@@ -74,8 +52,7 @@ export default {
           "sans-serif",
         ],
         mono: [
-          "JetBrains Mono",
-          "IBM Plex Mono",
+          "Geist Mono",
           "ui-monospace",
           "SFMono-Regular",
           "SF Mono",
@@ -108,6 +85,14 @@ export default {
         "hairline":
           "linear-gradient(90deg, transparent, rgba(230,220,203,0.16), transparent)",
       },
+      // Motion: bare `transition*` utilities default to 150ms; new UI should not
+      // exceed `duration-200` (design §5.1).
+      transitionDuration: {
+        DEFAULT: "150ms",
+      },
+      transitionTimingFunction: {
+        DEFAULT: "cubic-bezier(0.2, 0, 0, 1)",
+      },
       keyframes: {
         "pulse-soft": {
           "0%, 100%": { opacity: "1" },
@@ -135,10 +120,10 @@ export default {
       },
       animation: {
         "pulse-soft": "pulse-soft 1.8s ease-in-out infinite",
-        "slide-up": "slide-up 260ms ease-out both",
+        "slide-up": "slide-up 200ms ease-out both",
         shimmer: "shimmer 1.8s infinite",
         "command-scan": "command-scan 7s ease-in-out infinite",
-        "rise-in": "rise-in 480ms cubic-bezier(0.16, 1, 0.3, 1) both",
+        "rise-in": "rise-in 200ms cubic-bezier(0.16, 1, 0.3, 1) both",
         "glow-breathe": "glow-breathe 4.5s ease-in-out infinite",
       },
     },

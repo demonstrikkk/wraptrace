@@ -62,7 +62,7 @@ function ProfileMetrics({
       {entries.map(([key, value]) => (
         <div
           key={key}
-          className="rounded-sm border border-graphite-700/70 bg-graphite-950/40 px-2.5 py-2"
+          className="rounded-sm border border-graphite-700 bg-graphite-950 px-2.5 py-2"
         >
           <div className="label-caps">{humanize(key)}</div>
           <div className="mono mt-1 text-sm text-ivory-100">
@@ -109,9 +109,9 @@ function ComparisonView({ comparison }: { comparison: ProfileComparison }) {
       ) : null}
 
       {metrics.length > 0 ? (
-        <div className="overflow-x-auto rounded-sm border border-graphite-700/70">
+        <div className="overflow-x-auto rounded-sm border border-graphite-700">
           <table className="w-full min-w-[34rem] text-left text-[11px]">
-            <thead className="bg-graphite-925/80 text-2xs uppercase tracking-[0.1em] text-ivory-600">
+            <thead className="bg-graphite-925 text-2xs uppercase tracking-[0.1em] text-ivory-600">
               <tr>
                 <th className="px-3 py-2 font-medium">Metric</th>
                 <th className="px-3 py-2 font-medium">Current</th>
@@ -120,7 +120,7 @@ function ComparisonView({ comparison }: { comparison: ProfileComparison }) {
                 <th className="px-3 py-2 font-medium">Direction</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-graphite-700/50 text-ivory-300">
+            <tbody className="divide-y divide-graphite-700 text-ivory-300">
               {metrics.map(([key, metric]) => (
                 <tr key={key}>
                   <td className="px-3 py-2">{humanize(key)}</td>
@@ -142,7 +142,7 @@ function ComparisonView({ comparison }: { comparison: ProfileComparison }) {
       {comparison.nsys || comparison.ncu ? (
         <div className="grid gap-2 sm:grid-cols-2">
           {comparison.nsys ? (
-            <div className="rounded-sm border border-graphite-700/70 px-3 py-2">
+            <div className="rounded-sm border border-graphite-700 px-3 py-2">
               <div className="label-caps mb-1">Nsight Systems</div>
               <p className="text-[11px] text-ivory-400">
                 {comparison.nsys.before_status ?? "unavailable"} →{" "}
@@ -151,7 +151,7 @@ function ComparisonView({ comparison }: { comparison: ProfileComparison }) {
             </div>
           ) : null}
           {comparison.ncu ? (
-            <div className="rounded-sm border border-graphite-700/70 px-3 py-2">
+            <div className="rounded-sm border border-graphite-700 px-3 py-2">
               <div className="label-caps mb-1">Nsight Compute</div>
               <p className="text-[11px] text-ivory-400">
                 {comparison.ncu.before_status ?? "unavailable"} →{" "}
@@ -179,7 +179,7 @@ function ProfileCard({
     ? artifactHref(profile.ncu_artifact_path)
     : null;
   return (
-    <div className="rounded-sm border border-graphite-700/70 bg-graphite-925/40 p-3">
+    <div className="rounded-sm border border-graphite-700 bg-graphite-925 p-3">
       <div className="flex flex-wrap items-center gap-2">
         <Badge tone={profile.phase === "patched" ? "sage" : "steel"} mono>
           {profile.phase}
@@ -250,7 +250,7 @@ export function ProfilingPanel({
 }) {
   if (loading && !data) {
     return (
-      <div className="rounded-sm border border-graphite-700/70 p-3">
+      <div className="rounded-sm border border-graphite-700 p-3">
         <SkeletonRows rows={5} />
       </div>
     );
@@ -305,7 +305,7 @@ export function ProfilingPanel({
       ) : null}
 
       {data.comparison_record ? (
-        <div className="flex flex-wrap items-center gap-2 rounded-sm border border-graphite-700/70 bg-graphite-925/40 px-3 py-2">
+        <div className="flex flex-wrap items-center gap-2 rounded-sm border border-graphite-700 bg-graphite-925 px-3 py-2">
           <span className="label-caps">Comparison record</span>
           {data.comparison_record.verdict ? (
             <Badge tone="neutral" mono>

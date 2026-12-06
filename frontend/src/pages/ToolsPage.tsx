@@ -140,7 +140,7 @@ export function ToolsPage() {
             </div>
           }
         />
-        <div className="border-b border-graphite-700/60 p-3">
+        <div className="border-b border-graphite-700 p-3">
           <Tabs
             items={[
               { value: "all", label: "All", count: tools.length },
@@ -164,7 +164,7 @@ export function ToolsPage() {
             description="Try a different category or clear the search."
           />
         ) : (
-          <ul className="divide-y divide-graphite-700/50">
+          <ul className="divide-y divide-graphite-700">
             {filtered.map((tool) => (
               <li key={tool.name} className="p-4">
                 <div className="flex flex-wrap items-start gap-3">
@@ -207,7 +207,7 @@ export function ToolsPage() {
           description="How tool access is constrained by the backend."
           icon={<ShieldCheck className="h-4 w-4" />}
         />
-        <ul className="divide-y divide-graphite-700/50">
+        <ul className="divide-y divide-graphite-700">
           {TOOL_POLICY.map((note, index) => (
             <li key={index} className="flex items-start gap-2.5 px-4 py-3 text-xs leading-relaxed text-ivory-400">
               <span className="mono mt-0.5 text-[10px] text-ivory-600">

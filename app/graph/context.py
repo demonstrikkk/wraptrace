@@ -26,6 +26,7 @@ from app.models.ports import LLMFactory, SIEPort
 from app.observability import EventLog, RunMetrics, utcnow
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
+    from app.graph.artifacts import ArtifactEmitter
     from app.tools.policy import PathPolicy
     from app.tools.registry import ToolRegistry
 
@@ -107,7 +108,7 @@ class RunContext:
             except Exception:  # noqa: BLE001 - shutdown must finish for every resource
                 logger.warning("failed to close %s resource for run %s", name, self.run_id, exc_info=True)
 
-    def emit(self, node: str, message: str, **payload: Any) -> None:
+    def emit(self, node: str, message: str, **payload: Any) -> dict[str, Any]:
         """Record a human-readable progress event for the SSE stream and JSONL log."""
         with self._event_lock:
             event = {
@@ -121,6 +122,18 @@ class RunContext:
             self.emitted_events.append(event)
             if self.event_log is not None:
                 self.event_log.append(event)
+            return event
+
+    @property
+    def artifact_emitter(self) -> "ArtifactEmitter":
+        """Lazily construct and cache the ArtifactEmitter bound to this context."""
+        em = self.__dict__.get("_artifact_emitter")
+        if em is None:
+            from app.graph.artifacts import ArtifactEmitter  # avoid import cycle
+
+            em = ArtifactEmitter(ctx=self)
+            self.__dict__["_artifact_emitter"] = em
+        return em
 
     def metric(self, name: str, value: int = 1, **labels: Any) -> None:
         self.metrics.increment(name, value, **labels)

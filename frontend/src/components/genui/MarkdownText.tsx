@@ -2,7 +2,7 @@ import { isValidElement, type ReactNode } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import rehypeHighlight from "rehype-highlight";
-import { CopyButton } from "../ui/CopyButton";
+import { CodeBlock } from "./CodeBlock";
 import { cn } from "../../lib/utils";
 
 function childrenText(node: ReactNode): string {
@@ -13,20 +13,20 @@ function childrenText(node: ReactNode): string {
   return "";
 }
 
-function codeLanguage(children: ReactNode): string | null {
-  if (!isValidElement<{ className?: string }>(children)) return null;
-  const match = /language-([\w+#-]+)/.exec(children.props.className ?? "");
+function languageFromClass(className: string | undefined): string | null {
+  const match = /(?:^|\s)language-([\w+#.-]+)/.exec(className ?? "");
   return match?.[1] ?? null;
 }
 
 /**
  * Assistant prose.
  *
- * Markdown is rendered, not sanitised by hand: react-markdown ignores raw HTML
- * unless a rehype plugin is added, so untrusted model output cannot inject
- * markup. Links are forced to external targets and code fences become labelled,
- * copyable blocks. Incomplete markdown (a reply still streaming) degrades to
- * the nearest readable node instead of throwing.
+ * Markdown is rendered without `rehype-raw` and with `skipHtml` left false, so
+ * raw HTML in untrusted model output is shown as literal text rather than
+ * becoming markup (Req 9.3, 22.2). Links open externally, fenced code becomes a
+ * labelled, copyable `CodeBlock`, and tables scroll horizontally. Incomplete
+ * markdown (a reply still streaming) degrades to the nearest readable node
+ * instead of throwing.
  */
 export function MarkdownText({
   children,
@@ -36,11 +36,7 @@ export function MarkdownText({
   className?: string;
 }) {
   const components: Components = {
-    p: ({ children: value }) => (
-      <p className="my-2 text-[13px] leading-[1.65] text-ivory-200 first:mt-0 last:mb-0">
-        {value}
-      </p>
-    ),
+    p: ({ children: value }) => <p className="my-3 first:mt-0 last:mb-0">{value}</p>,
     a: ({ children: value, href }) => (
       <a
         href={href}
@@ -54,90 +50,97 @@ export function MarkdownText({
     strong: ({ children: value }) => (
       <strong className="font-semibold text-ivory-100">{value}</strong>
     ),
-    em: ({ children: value }) => <em className="italic text-ivory-200">{value}</em>,
+    em: ({ children: value }) => <em className="italic">{value}</em>,
     ul: ({ children: value }) => (
-      <ul className="my-2 list-disc space-y-1 pl-5 text-[13px] leading-[1.6] text-ivory-200 marker:text-ivory-600">
-        {value}
-      </ul>
+      <ul className="my-3 list-disc space-y-1.5 pl-6 marker:text-ivory-600">{value}</ul>
     ),
     ol: ({ children: value }) => (
-      <ol className="my-2 list-decimal space-y-1 pl-5 text-[13px] leading-[1.6] text-ivory-200 marker:text-ivory-600">
-        {value}
-      </ol>
+      <ol className="my-3 list-decimal space-y-1.5 pl-6 marker:text-ivory-600">{value}</ol>
     ),
-    li: ({ children: value }) => <li className="pl-0.5">{value}</li>,
+    li: ({ children: value }) => <li className="pl-1">{value}</li>,
+    // Headings are demoted so a message never adds an <h1>/<h2> to the page outline.
     h1: ({ children: value }) => (
-      <h3 className="mt-4 mb-2 text-sm font-semibold tracking-tight text-ivory-50 first:mt-0">
+      <h3 className="mt-6 mb-3 text-xl font-semibold tracking-tight text-ivory-50 first:mt-0">
         {value}
       </h3>
     ),
     h2: ({ children: value }) => (
-      <h4 className="mt-4 mb-2 text-[13px] font-semibold tracking-tight text-ivory-50 first:mt-0">
+      <h4 className="mt-5 mb-2.5 text-lg font-semibold tracking-tight text-ivory-50 first:mt-0">
         {value}
       </h4>
     ),
     h3: ({ children: value }) => (
-      <h5 className="mt-3 mb-1.5 text-[12px] font-semibold uppercase tracking-[0.06em] text-ivory-100 first:mt-0">
+      <h5 className="mt-4 mb-2 text-base font-semibold text-ivory-100 first:mt-0">{value}</h5>
+    ),
+    h4: ({ children: value }) => (
+      <h6 className="mt-4 mb-2 text-sm font-semibold uppercase tracking-[0.06em] text-ivory-200 first:mt-0">
         {value}
-      </h5>
+      </h6>
     ),
     blockquote: ({ children: value }) => (
-      <blockquote className="my-2 border-l-2 border-brass-500/40 pl-3 text-[12.5px] italic text-ivory-400">
+      <blockquote className="my-3 border-l-2 border-brass-500/40 pl-4 italic text-ivory-400">
         {value}
       </blockquote>
     ),
-    hr: () => <hr className="my-4 border-graphite-700/70" />,
+    hr: () => <hr className="my-5 border-graphite-700" />,
     table: ({ children: value }) => (
-      <div className="my-3 overflow-x-auto rounded-sm border border-graphite-700/70">
-        <table className="w-full border-collapse text-left text-[12px]">{value}</table>
+      <div className="scroll-area my-4 overflow-x-auto rounded-sm border border-graphite-700">
+        <table className="w-full border-collapse text-left text-sm">{value}</table>
       </div>
     ),
     thead: ({ children: value }) => (
-      <thead className="bg-graphite-850/80 text-[10px] uppercase tracking-[0.08em] text-ivory-500">
+      <thead className="bg-graphite-850 text-xs uppercase tracking-[0.08em] text-ivory-500">
         {value}
       </thead>
     ),
-    th: ({ children: value }) => (
-      <th className="border-b border-graphite-700/70 px-2.5 py-1.5 font-medium">{value}</th>
+    tbody: ({ children: value }) => <tbody>{value}</tbody>,
+    tr: ({ children: value }) => <tr className="even:bg-graphite-900">{value}</tr>,
+    th: ({ children: value, style }) => (
+      <th style={style} className="border-b border-graphite-700 px-3 py-2 font-medium">
+        {value}
+      </th>
     ),
-    td: ({ children: value }) => (
-      <td className="border-b border-graphite-700/40 px-2.5 py-1.5 align-top text-ivory-300">
+    td: ({ children: value, style }) => (
+      <td
+        style={style}
+        className="border-b border-graphite-700 px-3 py-2 align-top text-ivory-300"
+      >
         {value}
       </td>
     ),
-    code: ({ children: value, className: codeClass }) => {
-      const isBlock = typeof codeClass === "string" && /(?:^|\s)(?:hljs|language-)/.test(codeClass);
-      if (isBlock) return <code className={codeClass}>{value}</code>;
-      return (
-        <code className="mono rounded-[3px] border border-graphite-700/80 bg-graphite-950/80 px-1 py-[1px] text-[11.5px] text-brass-100">
-          {value}
-        </code>
-      );
-    },
+    // Only inline code reaches this override with styling: fenced code is
+    // unwrapped by the `pre` override below and handed to CodeBlock.
+    code: ({ children: value }) => (
+      <code className="mono rounded-[3px] border border-graphite-700 bg-graphite-950 px-1 py-[1px] text-[0.875em] text-brass-100">
+        {value}
+      </code>
+    ),
     pre: ({ children: value }) => {
-      const text = childrenText(value);
-      const language = codeLanguage(value);
-      return (
-        <div className="my-3 overflow-hidden rounded-sm border border-graphite-700/80 bg-graphite-950/70">
-          <div className="flex items-center gap-2 border-b border-graphite-700/60 bg-graphite-900/70 px-2.5 py-1.5">
-            <span className="mono text-[9px] uppercase tracking-[0.12em] text-ivory-600">
-              {language ?? "code"}
-            </span>
-            <CopyButton value={text} className="ml-auto h-6 px-1.5 text-[10px]" />
-          </div>
-          <pre className="scroll-area overflow-x-auto px-3 py-2.5 text-[11.5px] leading-[1.6]">
-            {value}
-          </pre>
-        </div>
-      );
+      if (isValidElement<{ className?: string; children?: ReactNode }>(value)) {
+        const language = languageFromClass(value.props.className);
+        return (
+          <CodeBlock
+            code={childrenText(value.props.children).replace(/\n$/, "")}
+            language={language}
+          >
+            {value.props.children}
+          </CodeBlock>
+        );
+      }
+      return <CodeBlock code={childrenText(value)} />;
     },
   };
 
   return (
-    <div className={cn("markdown-body break-words", className)}>
+    <div
+      className={cn(
+        "markdown-body min-w-0 break-words text-base leading-relaxed text-ivory-200",
+        className,
+      )}
+    >
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
-        rehypePlugins={[[rehypeHighlight, { detect: false, ignoreMissing: true }]]}
+        rehypePlugins={[[rehypeHighlight, { detect: false }]]}
         components={components}
       >
         {children}

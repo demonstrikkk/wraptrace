@@ -7,6 +7,7 @@ are deterministic and run in every mode.
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 from langgraph.runtime import Runtime
@@ -15,6 +16,16 @@ from app.graph.context import RunContext
 from app.graph.state import WarpTraceState
 from app.nodes.common import call_tool, evidence_snapshot, record_tool_result
 from app.tools.cuda_runner import detect_cuda_target
+
+log = logging.getLogger(__name__)
+
+_GPU_MEASUREMENT_FIELDS: tuple[tuple[str, str], ...] = (
+    ("gpu_utilization_percent", "%"),
+    ("gpu_memory_used_mb", "MB"),
+    ("gpu_memory_total_mb", "MB"),
+    ("temperature_c", "C"),
+    ("power_draw_w", "W"),
+)
 
 
 def gpu_diagnostics(state: WarpTraceState, runtime: Runtime[RunContext]) -> dict[str, Any]:
@@ -28,7 +39,7 @@ def gpu_diagnostics(state: WarpTraceState, runtime: Runtime[RunContext]) -> dict
     record_tool_result(ctx, "collect_gpu_telemetry", telemetry)
 
     observations = [telemetry]
-    ctx.emit(
+    gpu_event = ctx.emit(
         "gpu_diagnostics",
         (
             f"GPU {telemetry.get('gpu_utilization_percent')}% utilised"
@@ -36,6 +47,39 @@ def gpu_diagnostics(state: WarpTraceState, runtime: Runtime[RunContext]) -> dict
             else "GPU telemetry unavailable"
         ),
     )
+
+    try:
+        related_event_ids = [gpu_event["seq"]] if gpu_event else None
+        if telemetry.get("status") == "ok":
+            measurements = [
+                {"name": name, "value": telemetry[name], "unit": unit}
+                for name, unit in _GPU_MEASUREMENT_FIELDS
+                if isinstance(telemetry.get(name), (int, float))
+            ]
+            device = telemetry.get("device") or telemetry.get("gpu_name") or telemetry.get("gpu")
+            ctx.artifact_emitter.complete(
+                "gpu_telemetry",
+                "gpu",
+                payload={
+                    "status": "ok",
+                    "measurements": measurements,
+                    "device": device,
+                },
+                related_event_ids=related_event_ids,
+            )
+        else:
+            ctx.artifact_emitter.complete(
+                "gpu_telemetry",
+                "gpu",
+                payload={
+                    "status": telemetry.get("status"),
+                    "note": "GPU telemetry unavailable",
+                },
+                related_event_ids=related_event_ids,
+            )
+    except Exception:  # noqa: BLE001 - artifact emission must never fail the node
+        log.exception("failed to emit gpu_telemetry artifact")
+
     return {
         "gpu_observations": observations,
         **evidence_snapshot(ctx),

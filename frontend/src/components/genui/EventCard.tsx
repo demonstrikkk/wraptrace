@@ -74,12 +74,12 @@ export function EventCard({
       variants={motionPresets.card}
       transition={motionPresets.cardTransition}
       className={cn(
-        "group relative overflow-hidden rounded-sm border bg-graphite-925/55",
+        "group relative overflow-hidden rounded-sm border bg-graphite-925",
         spec.tone === "rust"
           ? "border-rust-400/30"
           : spec.tone === "brass"
             ? "border-brass-500/25"
-            : "border-graphite-700/70",
+            : "border-graphite-700",
         compact ? "px-3 py-2.5" : "px-3.5 py-3",
       )}
     >
@@ -131,7 +131,7 @@ export function EventCard({
               {spec.metrics.map((metric) => (
                 <div
                   key={`${metric.label}-${metric.value}`}
-                  className="rounded-xs border border-graphite-700/60 bg-graphite-950/40 px-2 py-1"
+                  className="rounded-xs border border-graphite-700 bg-graphite-950 px-2 py-1"
                 >
                   <dt className="text-[8.5px] uppercase tracking-[0.1em] text-ivory-600">
                     {metric.label}

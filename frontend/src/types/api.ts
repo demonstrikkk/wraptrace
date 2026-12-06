@@ -94,6 +94,7 @@ export interface RunSummary {
   created_at?: string | null;
   finished_at?: string | null;
   persisted?: boolean;
+  parent_run_id: string | null;
 }
 
 export interface RunsResponse {
@@ -153,19 +154,59 @@ export interface ApprovalRequest {
   decision?: ApprovalDecision;
 }
 
+export type ArtifactStatus = "pending" | "streaming" | "complete" | "failed";
+export type ArtifactProvenance = "live" | "fixture" | "mixed" | "unknown";
+export const KNOWN_ARTIFACT_TYPES = [
+  "finding", "execution", "code_diff", "verification_summary",
+  "approval", "gpu_telemetry", "benchmark",
+] as const;
+export type KnownArtifactType = (typeof KNOWN_ARTIFACT_TYPES)[number];
+
+export interface ArtifactAction { id: string; label: string; method: "POST"; endpoint: string }
+
+export interface ArtifactEnvelope {
+  id: string;
+  type: string;                 // KnownArtifactType or unknown string
+  schema_version: number;       // positive integer
+  run_id: string;
+  status: ArtifactStatus;
+  provenance: ArtifactProvenance;
+  related_event_ids: number[];
+  payload: Record<string, unknown>;
+  actions: ArtifactAction[];
+  revision: number;             // positive integer
+  owner_call_id?: string | null;
+}
+
+export interface Measurement {
+  name: string;
+  value: number;
+  unit?: string | null;
+  provenance?: ArtifactProvenance;
+}
+
+export type ChatTextPart = { type: "text"; text: string };
+
+export type ChatToolPart = {
+  type: "tool";
+  callId: string;
+  name: string;
+  label?: string;
+  state: "input-streaming" | "output-available" | "error";
+  output?: unknown;
+  summary?: string;
+  spawnedRunId?: string;
+  progress?: import("./api").ChatProgressEvent[];
+  ok?: boolean;
+  error?: string;
+  progressSeqs?: number[];
+};
+
 export type ChatPart =
-  | { type: "text"; text: string }
-  | {
-      type: "tool";
-      callId: string;
-      name: string;
-      label?: string;
-      state: "input-streaming" | "output-available" | "error";
-      output?: unknown;
-      summary?: string;
-      spawnedRunId?: string;
-      progress?: import("./api").ChatProgressEvent[];
-    };
+  | ChatTextPart
+  | ChatToolPart
+  | { type: "artifact"; artifactId: string; artifactType: string; runId: string }
+  | { type: "opaque"; originalType: string; data: unknown };
 
 export interface ChatMessage {
   id?: string;
@@ -177,6 +218,7 @@ export interface ChatMessage {
   ts?: string;
   mode?: LayerMode | string;
   spawned_run_id?: string | null;
+  status?: "streaming" | "complete" | "stopped" | "error";
 }
 
 export interface ChatProgressEvent {
@@ -185,6 +227,8 @@ export interface ChatProgressEvent {
   label: string;
   message?: string;
   ts?: string | null;
+  seq: number;
+  payload: Record<string, unknown>;
 }
 
 export interface ChatStreamHandlers {
@@ -197,7 +241,9 @@ export interface ChatStreamHandlers {
     ok: boolean;
     summary: string;
     spawned_run_id?: string | null;
+    error?: string;
   }) => void;
+  onArtifact?: (frame: { artifact: unknown; call_id: string | null }) => void;
   onDone?: (payload: ChatStreamDone) => void;
   onError?: (payload: { message: string; retryable: boolean }) => void;
 }
@@ -264,6 +310,7 @@ export interface RunSnapshot {
   budgets?: BudgetSnapshot | null;
   metrics?: MetricsSnapshot | null;
   persisted?: boolean;
+  parent_run_id: string | null;
 }
 
 export interface HistoricalCorpusIncident {
@@ -288,7 +335,7 @@ export interface TimelineEvent {
   weight?: number;
   tool?: string;
   status?: string;
-  artifact?: string;
+  artifact?: unknown;
   files?: string[];
   [field: string]: unknown;
 }

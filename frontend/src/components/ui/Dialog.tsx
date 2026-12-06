@@ -14,7 +14,7 @@ export const DialogOverlay = forwardRef<
   <DialogPrimitive.Overlay
     ref={ref}
     className={cn(
-      "fixed inset-0 z-50 bg-graphite-950/80 backdrop-blur-[2px] data-[state=open]:animate-in data-[state=closed]:animate-out",
+      "fixed inset-0 z-50 bg-graphite-950/80 data-[state=open]:animate-in data-[state=closed]:animate-out",
       className,
     )}
     {...props}
@@ -38,7 +38,7 @@ export const DialogContent = forwardRef<
     >
       {children}
       <DialogPrimitive.Close
-        className="absolute right-3 top-3 flex h-7 w-7 items-center justify-center rounded-xs text-ivory-500 transition-colors hover:bg-graphite-800 hover:text-ivory-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brass-300/60"
+        className="absolute right-3 top-3 flex h-7 w-7 items-center justify-center rounded-xs text-ivory-500 transition-colors hover:bg-graphite-800 hover:text-ivory-200 focus-ring"
         aria-label="Close dialog"
       >
         <X className="h-4 w-4" />
@@ -58,7 +58,7 @@ export function DialogHeader({
   className?: string;
 }) {
   return (
-    <div className={cn("border-b border-graphite-700/80 px-5 py-4 pr-12", className)}>
+    <div className={cn("border-b border-graphite-700 px-5 py-4 pr-12", className)}>
       <DialogPrimitive.Title className="text-sm font-semibold tracking-tight text-ivory-100">
         {title}
       </DialogPrimitive.Title>
@@ -79,7 +79,7 @@ export function DialogFooter({ children, className }: { children: React.ReactNod
   return (
     <div
       className={cn(
-        "flex flex-wrap items-center justify-end gap-2 border-t border-graphite-700/80 bg-graphite-925/50 px-5 py-3",
+        "flex flex-wrap items-center justify-end gap-2 border-t border-graphite-700 bg-graphite-925 px-5 py-3",
         className,
       )}
     >

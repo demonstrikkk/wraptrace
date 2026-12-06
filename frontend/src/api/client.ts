@@ -243,6 +243,9 @@ function dispatchChatFrame(frame: string, handlers: ChatStreamHandlers): void {
         payload as Parameters<NonNullable<ChatStreamHandlers["onToolResult"]>>[0],
       );
       return;
+    case "artifact":
+      handlers.onArtifact?.(payload as { artifact: unknown; call_id: string | null });
+      return;
     case "message.done":
       handlers.onDone?.(payload as ChatStreamDone);
       return;

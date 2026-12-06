@@ -117,15 +117,29 @@ export function agentLabel(agentId: string): string {
   return AGENT_LABELS[agentId] ?? agentId.replace(/_/g, " ");
 }
 
-export const NAV_ITEMS = [
-  { to: "/chat", label: "Conversation" },
-  { to: "/overview", label: "Overview", end: true },
-  { to: "/investigations", label: "Investigations" },
-  { to: "/history", label: "Historical intelligence" },
-  { to: "/patches", label: "Patch & approval" },
-  { to: "/verification", label: "Verification" },
-  { to: "/tools", label: "Tool registry" },
+export const NAV_GROUPS = [
+  {
+    label: "Workspace",
+    items: [
+      { to: "/chat", label: "Conversation" },
+      { to: "/overview", label: "Overview", end: true },
+      { to: "/investigations", label: "Investigations" },
+      { to: "/history", label: "Historical intelligence" },
+    ],
+  },
+  {
+    label: "Engineering",
+    items: [
+      { to: "/verification", label: "Verification" },
+      { to: "/patches", label: "Patch & approval" },
+      { to: "/tools", label: "Tool registry" },
+    ],
+  },
 ] as const;
+
+export const NAV_ITEMS = NAV_GROUPS.flatMap(
+  (group): readonly { to: string; label: string; end?: boolean }[] => group.items,
+);
 
 export const RUN_STATUS_FILTERS = [
   "all",

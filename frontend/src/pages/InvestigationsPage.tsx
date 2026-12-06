@@ -151,7 +151,7 @@ export function InvestigationsPage() {
       ) : (
         <Reveal delay={0.07}>
         <Panel>
-          <div className="flex flex-col gap-3 border-b border-graphite-700/60 p-3 lg:flex-row lg:items-center">
+          <div className="flex flex-col gap-3 border-b border-graphite-700 p-3 lg:flex-row lg:items-center">
             <Tabs
               items={tabs}
               value={status}
@@ -196,7 +196,7 @@ export function InvestigationsPage() {
             />
           )}
 
-          <div className="flex flex-wrap items-center gap-2 border-t border-graphite-700/60 px-4 py-2.5 text-2xs text-ivory-600">
+          <div className="flex flex-wrap items-center gap-2 border-t border-graphite-700 px-4 py-2.5 text-2xs text-ivory-600">
             <SlidersHorizontal className="h-3 w-3" />
             <span>Filtering is client-side over the most recent 100 run summaries.</span>
             <span className="ml-auto mono">{runs.data ? `${runs.data.length} records` : ""}</span>

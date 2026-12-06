@@ -7,6 +7,7 @@ the original repository.
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 from langgraph.runtime import Runtime
@@ -17,12 +18,23 @@ from app.evidence.patch_lifecycle import (
     PatchLifecycleState,
     PatchLifecycleStore,
 )
+from app.graph.artifacts import candidate_key
 from app.graph.context import RunContext
 from app.graph.state import WarpTraceState
+
+log = logging.getLogger(__name__)
 
 
 def _lifecycle_store(ctx: RunContext) -> PatchLifecycleStore:
     return PatchLifecycleStore(ctx.settings.artifact_root / "patch_lifecycle.sqlite3")
+
+
+def _approval_actions(ctx: RunContext) -> list[dict[str, str]]:
+    endpoint = f"/api/runs/{ctx.run_id}/approval"
+    return [
+        {"id": "approve", "label": "Approve", "method": "POST", "endpoint": endpoint},
+        {"id": "reject", "label": "Reject", "method": "POST", "endpoint": endpoint},
+    ]
 
 
 def _transition(
@@ -59,13 +71,28 @@ def approval_gate(state: WarpTraceState, runtime: Runtime[RunContext]) -> dict[s
     verification_status = str(verification.get("status") or "")
     if verification_status not in {"PASS", "INCONCLUSIVE"}:
         ctx.emit("approval_gate", "approval blocked: verification did not pass")
+        rejection_error = f"approval requires PASS or INCONCLUSIVE, got {verification_status or 'missing'}"
+        candidate_id = state.get("candidate_sha256")
+        if candidate_id:
+            try:
+                ctx.artifact_emitter.fail(
+                    "approval",
+                    candidate_key(candidate_id),
+                    rejection_error,
+                    payload={
+                        "candidate_id": candidate_id,
+                        "patch_ref": state.get("worktree_id"),
+                    },
+                )
+            except Exception:  # noqa: BLE001
+                log.exception("failed to emit approval artifact (verification rejection)")
         return {
             "approval_status": "REJECTED",
             "patch_lifecycle_state": state.get("patch_lifecycle_state"),
             "errors": [
                 {
                     "node": "approval_gate",
-                    "error": f"approval requires PASS or INCONCLUSIVE, got {verification_status or 'missing'}",
+                    "error": rejection_error,
                 }
             ],
             "current_node": "approval_gate",
@@ -134,12 +161,51 @@ def approval_gate(state: WarpTraceState, runtime: Runtime[RunContext]) -> dict[s
             details={"decision": decision, "approval_mode": "automatic"},
         )
         ctx.emit("approval_gate", "auto-approved (approval_required=false)")
+        candidate_id = state.get("candidate_sha256")
+        if candidate_id:
+            try:
+                ctx.artifact_emitter.complete(
+                    "approval",
+                    candidate_key(candidate_id),
+                    payload={
+                        "candidate_id": candidate_id,
+                        "patch_ref": state.get("worktree_id"),
+                        "decision": "auto_approved",
+                        "approver": "system:auto",
+                        "comment": decision.get("comment"),
+                    },
+                    actions=[],
+                )
+            except Exception:  # noqa: BLE001
+                log.exception("failed to emit approval artifact (auto-approve)")
+        else:
+            log.warning("approval_gate: no candidate_sha256 available, skipping approval artifact emission")
         return {
             "approval_status": "APPROVED",
             "approval_request": {**request, "decision": decision},
             "patch_lifecycle_state": lifecycle_state,
             "current_node": "approval_gate",
         }
+
+    candidate_id = state.get("candidate_sha256")
+    if candidate_id:
+        try:
+            ctx.artifact_emitter.upsert(
+                "approval",
+                candidate_key(candidate_id),
+                status="pending",
+                payload={
+                    "candidate_id": candidate_id,
+                    "patch_ref": state.get("worktree_id"),
+                    "decision": "pending",
+                    "request": request,
+                },
+                actions=_approval_actions(ctx),
+            )
+        except Exception:  # noqa: BLE001
+            log.exception("failed to emit approval artifact (pending)")
+    else:
+        log.warning("approval_gate: no candidate_sha256 available, skipping approval artifact emission")
 
     decision = interrupt(request)
 
@@ -160,6 +226,25 @@ def approval_gate(state: WarpTraceState, runtime: Runtime[RunContext]) -> dict[s
         comment=decision.get("comment"),
         lifecycle_state=lifecycle_state,
     )
+    candidate_id = state.get("candidate_sha256")
+    if candidate_id:
+        try:
+            ctx.artifact_emitter.complete(
+                "approval",
+                candidate_key(candidate_id),
+                payload={
+                    "candidate_id": candidate_id,
+                    "patch_ref": state.get("worktree_id"),
+                    "decision": "approved" if approved else "rejected",
+                    "approver": decision.get("approver"),
+                    "comment": decision.get("comment"),
+                },
+                actions=[],
+            )
+        except Exception:  # noqa: BLE001
+            log.exception("failed to emit approval artifact (decision)")
+    else:
+        log.warning("approval_gate: no candidate_sha256 available, skipping approval artifact emission")
     return {
         "approval_status": "APPROVED" if approved else "REJECTED",
         "approval_request": {**request, "decision": decision},

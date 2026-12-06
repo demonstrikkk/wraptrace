@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useDataMode } from "../data/DataModeProvider";
-import { appendRunChat, setRunChat } from "../data/RunStore";
+import { applyArtifact, appendRunChat, setRunChat } from "../data/RunStore";
 import { describeApiError } from "./useAsync";
 import type { ChatPart } from "../types/api";
 
@@ -163,19 +163,9 @@ export function useChatStream(
                   };
                   return next;
                 }
-                // Progress with no matching call still gets a home: a synthetic
-                // tool part keeps the stages visible instead of dropping them.
-                return [
-                  ...parts,
-                  {
-                    type: "tool",
-                    callId: nextLocalId("pipeline"),
-                    name: "run_live_diagnosis_and_optimization",
-                    label: "Live diagnosis and optimisation",
-                    state: "input-streaming",
-                    progress: [progress],
-                  },
-                ];
+                // Progress with no owning tool call is not attached here; the
+                // run's activity display shows it instead (Req 6.10).
+                return parts;
               }),
             onToolResult: ({ call_id, ok, summary, spawned_run_id }) =>
               setStreaming((current) =>
@@ -214,6 +204,9 @@ export function useChatStream(
             },
             onError: (payload) => {
               if (mountedRef.current) setError(payload.message);
+            },
+            onArtifact: ({ artifact }) => {
+              if (runId) applyArtifact(runId, artifact);
             },
           },
           controller.signal,

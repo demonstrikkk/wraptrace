@@ -3,6 +3,7 @@ import { useState } from "react";
 import type { HistoricalMatch, MetricDelta } from "../../types/report";
 import { cn, formatNumber, humanize } from "../../lib/utils";
 import { Badge } from "../ui/Badge";
+import { CollapsibleText } from "../ui/CollapsibleText";
 import { EmptyState } from "../ui/Panel";
 
 function deltaTone(direction: string): "sage" | "rust" | "neutral" {
@@ -18,12 +19,15 @@ function formatMetric(value: number | null): string {
 }
 
 export function HistoricalMatches({
-  matches,
+  matches: rawMatches,
   className,
 }: {
-  matches: HistoricalMatch[];
+  matches: readonly HistoricalMatch[] | null | undefined;
   className?: string;
 }) {
+  const matches = (Array.isArray(rawMatches) ? rawMatches : []).filter(
+    (match): match is HistoricalMatch => Boolean(match),
+  );
   const [selectedId, setSelectedId] = useState(matches[0]?.incident_id ?? "");
   const selected = matches.find((match) => match.incident_id === selectedId) ?? matches[0];
 
@@ -43,7 +47,7 @@ export function HistoricalMatches({
 
   return (
     <div className={cn("grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]", className)}>
-      <ul className="divide-y divide-graphite-700/50 rounded-sm border border-graphite-700/70">
+      <ul className="divide-y divide-graphite-700 rounded-sm border border-graphite-700">
         {matches.map((match, index) => {
           const active = match.incident_id === selectedId;
           const score = match.rerank_score ?? match.score ?? match.similarity;
@@ -54,7 +58,7 @@ export function HistoricalMatches({
                 onClick={() => setSelectedId(match.incident_id)}
                 className={cn(
                   "flex w-full items-start gap-3 px-3 py-3 text-left transition-colors",
-                  active ? "bg-brass-500/[0.07]" : "hover:bg-graphite-850/50",
+                  active ? "bg-brass-500/[0.07]" : "hover:bg-graphite-850",
                 )}
               >
                 <span className="mono mt-0.5 w-5 shrink-0 text-[10px] text-ivory-600">
@@ -72,7 +76,7 @@ export function HistoricalMatches({
                     )}
                     {match.source ? <Badge tone="steel">{match.source}</Badge> : null}
                   </div>
-                  <p className="mt-1 text-xs font-medium leading-snug text-ivory-200">
+                  <p className="mt-1 line-clamp-2 break-words text-xs font-medium leading-snug text-ivory-200">
                     {match.title}
                   </p>
                   <p className="mt-0.5 line-clamp-2 text-[11px] leading-relaxed text-ivory-500">
@@ -80,7 +84,7 @@ export function HistoricalMatches({
                   </p>
                 </div>
                 <span className="mono shrink-0 text-[10px] text-ivory-500">
-                  {score !== undefined ? score.toFixed(2) : "—"}
+                  {typeof score === "number" ? score.toFixed(2) : "—"}
                 </span>
               </button>
             </li>
@@ -89,7 +93,7 @@ export function HistoricalMatches({
       </ul>
 
       {selected ? (
-        <div className="rounded-sm border border-graphite-700/70 bg-graphite-925/50 p-4">
+        <div className="rounded-sm border border-graphite-700 bg-graphite-925 p-4">
           <div className="flex flex-wrap items-center gap-2">
             <span className="mono text-[11px] text-ivory-500">{selected.incident_id}</span>
             {selected.fix_verified ? (
@@ -99,37 +103,59 @@ export function HistoricalMatches({
             ) : (
               <Badge tone="neutral">Fix not verified</Badge>
             )}
-            {selected.score !== undefined ? (
+            {typeof selected.score === "number" ? (
               <Badge tone="steel" mono>
                 score {selected.score.toFixed(2)}
               </Badge>
             ) : null}
-            {selected.similarity !== undefined ? (
+            {typeof selected.similarity === "number" ? (
               <Badge tone="steel" mono>
                 similarity {selected.similarity.toFixed(2)}
               </Badge>
             ) : null}
           </div>
-          <h3 className="mt-2 text-sm font-semibold text-ivory-100">{selected.title}</h3>
-          <p className="mt-1.5 text-xs leading-relaxed text-ivory-400">{selected.summary}</p>
+          <h3 className="mt-2 line-clamp-3 break-words text-sm font-semibold text-ivory-100">
+            {selected.title}
+          </h3>
+          <div className="mt-1.5">
+            <CollapsibleText
+              key={`summary-${selected.incident_id}`}
+              text={selected.summary ?? ""}
+              maxChars={360}
+              maxLines={4}
+              className="text-xs leading-relaxed text-ivory-400"
+            />
+          </div>
 
           <div className="mt-3 space-y-3">
             <div>
               <div className="label-caps mb-1">Root cause</div>
-              <p className="text-xs leading-relaxed text-ivory-300">{selected.root_cause || "—"}</p>
+              <CollapsibleText
+                key={`root-${selected.incident_id}`}
+                text={selected.root_cause || "—"}
+                maxChars={360}
+                maxLines={4}
+                className="text-xs leading-relaxed text-ivory-300"
+              />
             </div>
             <div>
               <div className="label-caps mb-1 flex items-center gap-1.5">
                 <ShieldCheck className="h-3 w-3" />
                 Applied fix
               </div>
-              <p className="text-xs leading-relaxed text-ivory-300">{selected.fix || "—"}</p>
+              <CollapsibleText
+                key={`fix-${selected.incident_id}`}
+                text={selected.fix || "—"}
+                maxChars={360}
+                maxLines={4}
+                className="text-xs leading-relaxed text-ivory-300"
+              />
             </div>
           </div>
 
-          {selected.tags.length > 0 ? (
+          {(selected.tags?.length ?? 0) > 0 ? (
             <div className="mt-3 flex flex-wrap gap-1">
-              {selected.tags.map((tag) => (
+              {(selected.tags ?? []).map((tag) => (
                 <span
                   key={tag}
                   className="rounded-xs border border-graphite-700 bg-graphite-900 px-1.5 py-0.5 text-[10px] text-ivory-500"
@@ -143,17 +169,17 @@ export function HistoricalMatches({
           {metricEntries.length > 0 ? (
             <div className="mt-4">
               <div className="label-caps mb-2">Metric comparison</div>
-              <div className="overflow-x-auto rounded-xs border border-graphite-700/70">
+              <div className="overflow-x-auto rounded-xs border border-graphite-700">
                 <table className="w-full min-w-[22rem] border-collapse text-left text-[11px]">
                   <thead>
-                    <tr className="border-b border-graphite-700/70 text-[10px] uppercase tracking-[0.08em] text-ivory-600">
+                    <tr className="border-b border-graphite-700 text-[10px] uppercase tracking-[0.08em] text-ivory-600">
                       <th className="px-2 py-1.5 font-medium">Metric</th>
                       <th className="px-2 py-1.5 font-medium">Current</th>
                       <th className="px-2 py-1.5 font-medium">Historical</th>
                       <th className="px-2 py-1.5 font-medium">Δ</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-graphite-700/40">
+                  <tbody className="divide-y divide-graphite-700">
                     {metricEntries.map(([name, delta]) => (
                       <tr key={name}>
                         <td className="px-2 py-1.5 text-ivory-400">{humanize(name)}</td>

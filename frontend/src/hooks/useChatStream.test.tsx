@@ -102,6 +102,8 @@ describe("useChatStream", () => {
         label: "Experiment executed",
         message: "benchmark_config_override -> ok",
         ts: "2026-12-06T05:01:00+00:00",
+        seq: 0,
+        payload: {},
       });
       await gate.promise;
       handlers.onToolResult?.({

@@ -22,7 +22,7 @@ function EventRow({ event, artifactHref }: { event: TimelineEvent; artifactHref?
   const stage = stageForNode(event.node);
   const files = Array.isArray(event.files) ? event.files : [];
   return (
-    <li className="group relative flex gap-3 px-3 py-2.5 transition-colors hover:bg-graphite-850/50">
+    <li className="group relative flex gap-3 px-3 py-2.5 transition-colors hover:bg-graphite-850">
       <div className="flex w-[4.4rem] shrink-0 flex-col items-end pt-0.5">
         <span className="mono text-[10px] text-ivory-600">{formatTime(event.ts)}</span>
         {typeof event.seq === "number" ? (
@@ -136,7 +136,7 @@ export function InvestigationTimeline({
 
   return (
     <div className={cn("flex min-h-0 flex-col", className)}>
-      <div className="flex flex-wrap items-center gap-2 border-b border-graphite-700/60 bg-graphite-925/40 px-3 py-2">
+      <div className="flex flex-wrap items-center gap-2 border-b border-graphite-700 bg-graphite-925 px-3 py-2">
         <span
           className={cn(
             "inline-flex items-center gap-1.5 rounded-xs border px-1.5 py-0.5 text-2xs font-medium",
@@ -188,7 +188,7 @@ export function InvestigationTimeline({
           onScroll={handleScroll}
           className="min-h-0 flex-1 overflow-y-auto scroll-area"
         >
-          <ul className="divide-y divide-graphite-700/40">
+          <ul className="divide-y divide-graphite-700">
             {ordered.map((event, index) => {
               const href =
                 isLive && typeof event.artifact === "string" && event.artifact
@@ -206,7 +206,7 @@ export function InvestigationTimeline({
         </div>
       )}
       {!autoScroll ? (
-        <div className="border-t border-graphite-700/60 bg-graphite-925/60 px-3 py-1.5 text-2xs text-ivory-500">
+        <div className="border-t border-graphite-700 bg-graphite-925 px-3 py-1.5 text-2xs text-ivory-500">
           Follow paused while you review earlier events. Use Latest to resume.
           <span className="ml-1 text-ivory-600">({humanize(stream.state)})</span>
         </div>

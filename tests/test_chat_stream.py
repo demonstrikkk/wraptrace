@@ -93,7 +93,7 @@ def test_v2_round_trip_keeps_structure(tmp_path: Path) -> None:
     chat_store.save(path, messages)
     raw = json.loads(path.read_text(encoding="utf-8"))
 
-    assert raw["schema_version"] == 2
+    assert raw["schema_version"] == 3
     # Derived keys are never persisted.
     assert "content" not in raw["messages"][0]
     assert raw["messages"][0]["parts"][1]["callId"] == "call_1"
@@ -106,7 +106,7 @@ def test_malformed_transcript_degrades_to_empty(tmp_path: Path) -> None:
     assert chat_store.load(path) == []
 
 
-def test_unknown_parts_are_dropped_not_fatal() -> None:
+def test_unknown_parts_become_opaque_not_dropped() -> None:
     messages = chat_store.normalise(
         {
             "messages": [
@@ -116,7 +116,10 @@ def test_unknown_parts_are_dropped_not_fatal() -> None:
         }
     )
     assert len(messages) == 1
-    assert messages[0]["parts"] == [{"type": "text", "text": "ok"}]
+    assert messages[0]["parts"] == [
+        {"type": "opaque", "originalType": "quantum", "data": {"type": "quantum"}},
+        {"type": "text", "text": "ok"},
+    ]
 
 
 # -- HTTP contract ----------------------------------------------------------
@@ -173,7 +176,7 @@ def test_stream_emits_contract_and_persists_parts(settings_factory, tmp_path: Pa
     on_disk = json.loads(
         (tmp_path / "artifacts" / "WT-001" / "chat.json").read_text(encoding="utf-8")
     )
-    assert on_disk["schema_version"] == 2
+    assert on_disk["schema_version"] == 3
 
 
 def _wait_until(client: TestClient, run_id: str, statuses: set[str], timeout: float = 60.0) -> dict:

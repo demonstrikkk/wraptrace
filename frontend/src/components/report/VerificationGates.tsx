@@ -17,7 +17,7 @@ function GateCard({ gate }: { gate: GateResult }) {
   return (
     <div
       className={cn(
-        "rounded-sm border bg-graphite-925/60 p-3.5",
+        "rounded-sm border bg-graphite-925 p-3.5",
         gate.passed ? "border-sage-500/25" : "border-rust-400/30",
       )}
     >
@@ -43,7 +43,7 @@ function GateCard({ gate }: { gate: GateResult }) {
       </div>
       <p className="mt-2 text-xs leading-relaxed text-ivory-400">{detail}</p>
       {metrics.length > 0 ? (
-        <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-1.5 border-t border-graphite-700/60 pt-2.5">
+        <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-1.5 border-t border-graphite-700 pt-2.5">
           {metrics.map(([key, value]) => (
             <div key={key} className="min-w-0">
               <dt className="truncate text-[10px] uppercase tracking-[0.08em] text-ivory-600">
@@ -148,7 +148,7 @@ export function VerificationGates({
             {failedEvidence.map((item) => (
               <li
                 key={item.evidence_id}
-                className="rounded-sm border border-graphite-700/70 bg-graphite-900/60 px-3 py-2"
+                className="rounded-sm border border-graphite-700 bg-graphite-900 px-3 py-2"
               >
                 <div className="flex items-center gap-2">
                   <span className="mono text-[11px] text-ivory-500">{item.evidence_id}</span>

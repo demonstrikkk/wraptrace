@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import sys
 from pathlib import Path
 from typing import Any
@@ -22,6 +23,8 @@ from app.tools.cuda_runner import detect_cuda_target
 from app.tools.nsight import profile_nsight_pair
 from app.tools.policy import PathPolicy
 from app.verification.verifier import run_verification
+
+log = logging.getLogger(__name__)
 
 _WEIGHT = {
     "build": "repository",
@@ -101,9 +104,19 @@ def _baseline_metrics(ctx: RunContext, state: WarpTraceState) -> dict[str, Any]:
 def verify(state: WarpTraceState, runtime: Runtime[RunContext]) -> dict[str, Any]:
     ctx = runtime.context
     worktree = state.get("worktree_id")
+    attempt = int(state.get("repair_attempt") or 0)
 
     if not worktree or not Path(worktree).is_dir():
         ctx.emit("verify", "cannot verify: no patched worktree")
+        try:
+            ctx.artifact_emitter.fail(
+                "verification_summary",
+                f"attempt:{attempt}",
+                "no patched worktree was available",
+                payload={"error": "no patched worktree was available"},
+            )
+        except Exception:  # noqa: BLE001 - artifact emission must never fail the node
+            log.exception("failed to emit verification_summary artifact (no worktree)")
         return {
             "verification_result": {
                 "status": "REJECT",
@@ -115,6 +128,18 @@ def verify(state: WarpTraceState, runtime: Runtime[RunContext]) -> dict[str, Any
             "run_status": "failed",
             "current_node": "verify",
         }
+
+    start_event = ctx.emit("verify", f"starting verification attempt {attempt}", attempt=attempt)
+    try:
+        ctx.artifact_emitter.upsert(
+            "verification_summary",
+            f"attempt:{attempt}",
+            status="streaming",
+            payload={"attempt": attempt},
+            related_event_ids=[start_event["seq"]] if start_event else None,
+        )
+    except Exception:  # noqa: BLE001 - artifact emission must never fail the node
+        log.exception("failed to emit streaming verification_summary artifact")
 
     _transition(
         ctx,
@@ -214,7 +239,7 @@ def verify(state: WarpTraceState, runtime: Runtime[RunContext]) -> dict[str, Any
         },
     )
 
-    ctx.emit(
+    final_event = ctx.emit(
         "verify",
         f"verdict {result.status} ({len(result.failed_gates)} failed gate(s))",
         status=result.status,
@@ -223,6 +248,49 @@ def verify(state: WarpTraceState, runtime: Runtime[RunContext]) -> dict[str, Any
         patched_profile_id=patched_profile_id,
         highlights=comparison.get("highlights", []),
     )
+
+    try:
+        checks = [
+            {"name": gate.gate, "result": "passed" if gate.passed else "failed", "detail": gate.detail}
+            for gate in result.gates
+        ]
+        n_passed = sum(1 for gate in result.gates if gate.passed)
+        n_failed = sum(1 for gate in result.gates if not gate.passed)
+        n_skipped = 0
+
+        live_gates = any(gate.source_mode == "live" for gate in result.gates)
+        fixture_gates = any(gate.source_mode == "fixture" for gate in result.gates)
+        if result.blocked_by_fixture and not live_gates:
+            provenance = "fixture"
+        elif live_gates and fixture_gates:
+            provenance = "mixed"
+        elif fixture_gates and not live_gates:
+            provenance = "fixture"
+        else:
+            provenance = "live"
+
+        related_ids = []
+        if start_event:
+            related_ids.append(start_event["seq"])
+        if final_event:
+            related_ids.append(final_event["seq"])
+
+        ctx.artifact_emitter.upsert(
+            "verification_summary",
+            f"attempt:{attempt}",
+            status="complete",
+            payload={
+                "attempt": attempt,
+                "status": result.status,
+                "checks": checks,
+                "counts": {"passed": n_passed, "failed": n_failed, "skipped": n_skipped},
+                "highlights": comparison.get("highlights", []),
+            },
+            provenance=provenance,
+            related_event_ids=related_ids or None,
+        )
+    except Exception:  # noqa: BLE001 - artifact emission must never fail the node
+        log.exception("failed to emit complete verification_summary artifact")
 
     return {
         "verification_result": {**result.model_dump(), "artifact_path": artifact},
