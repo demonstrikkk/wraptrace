@@ -135,6 +135,12 @@ def sie_extract_resilient(
             instruction=request["instruction"],
         )
         return request, responses, None
+    except FixtureMiss as exc:
+        # Fixture mode only replays recordings for the exact request it saw. An
+        # input that was never recorded (a fresh incident, a different run id) is
+        # a missing recording, not a pipeline failure: the caller already knows
+        # how to continue with local evidence and mark the result untrusted.
+        return request, None, str(exc)
     except ProviderUnavailable as exc:
         msg = str(exc).lower()
         transient = any(

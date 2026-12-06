@@ -97,6 +97,50 @@ def test_live_sie_score_normalises_a_response_list() -> None:
     ]
 
 
+def test_unrecorded_fixture_input_degrades_instead_of_failing_the_run(
+    tmp_path: Path,
+) -> None:
+    """A missing fixture recording is data, not a crash.
+
+    Fixture mode only answers requests that were recorded verbatim. A user who
+    submits a fresh incident must still get a bounded, honest run (UNKNOWN ->
+    human review) rather than a failed run carrying a FixtureMiss traceback.
+    """
+    from app.models.sie_fixture import FixtureSIE
+
+    fixture_root = Path(__file__).resolve().parents[1] / "fixtures" / "sie"
+    ctx = _context(tmp_path, [])
+    ctx.sie = FixtureSIE(fixture_root)
+    ctx.settings = SimpleNamespace(
+        sie_model_extractor="gliner2-large-v1",
+        sie_model_classifier="fastino/GLiNER2.5-Decide",
+    )
+
+    extraction = extract_incident(
+        {"incident_text": "a fresh incident that was never recorded"},
+        SimpleNamespace(context=ctx),
+    )
+    assert extraction["extracted_fields"]["error"].startswith(
+        "SIE extraction unavailable: sie.extract: no fixture matched"
+    )
+    assert extraction["extracted_fields"]["raw_entities"] == []
+    extraction_evidence = ctx.ledger.by_key("sie.extraction")
+    assert extraction_evidence is not None
+    assert extraction_evidence["trusted"] is False
+
+    classification = classify_incident(
+        {"incident_text": "a fresh incident that was never recorded"},
+        SimpleNamespace(context=ctx),
+    )
+    decision = classification["specialist_decision"]
+    assert decision["incident_type"] == "UNKNOWN"
+    assert decision["needs_human"] is True
+    classification_evidence = ctx.ledger.by_key("sie.classification")
+    assert classification_evidence is not None
+    assert classification_evidence["trusted"] is False
+    assert "no fixture matched" in classification_evidence["summary"]
+
+
 def test_empty_extraction_becomes_untrusted_evidence(tmp_path: Path) -> None:
     ctx = _context(tmp_path, [])
 
