@@ -74,6 +74,10 @@ class StreamAccumulator:
             return
         part = self._open_text_part()
         if part is None:
+            # A chunk of pure whitespace before any text is a boundary artefact,
+            # not content; once text exists, whitespace is preserved verbatim.
+            if not chunk.strip():
+                return
             part = chat_store.text_part("")
             self.parts.append(part)
         part["text"] = str(part.get("text", "")) + chunk
@@ -98,6 +102,7 @@ class StreamAccumulator:
         ok: bool,
         summary: str | None = None,
         output: Any = None,
+        spawned_run_id: str | None = None,
     ) -> None:
         part = self.tool_parts.get(call_id)
         if part is None:
@@ -107,6 +112,8 @@ class StreamAccumulator:
         part["state"] = "output-available" if ok else "error"
         if summary is not None:
             part["summary"] = summary
+        if spawned_run_id:
+            part["spawnedRunId"] = spawned_run_id
         if output is not None:
             part["output"] = output
 
@@ -175,6 +182,7 @@ async def stream_agent(
     task = asyncio.create_task(pump())
     progress_cursor: dict[str, int] = {}
     seen_progress: set[str] = set()
+    active_tools: set[str] = set()
 
     def drain_progress() -> list[tuple[str, dict[str, Any]]]:
         frames: list[tuple[str, dict[str, Any]]] = []
@@ -210,7 +218,6 @@ async def stream_agent(
         return frames
 
     try:
-        yield ("message.start", {"message_id": accumulator.message_id})
         while True:
             try:
                 item = await asyncio.wait_for(queue.get(), timeout=poll_interval)
@@ -232,8 +239,14 @@ async def stream_agent(
 
             kind = item.get("event")
             data = item.get("data") or {}
+            parents = item.get("parent_ids") or []
 
             if kind == "on_chat_model_stream":
+                # The live pipeline runs its own agent graph inside the tool.
+                # Any model stream nested under an active tool is that graph
+                # talking to itself, not the assistant answering the user.
+                if active_tools.intersection(parents):
+                    continue
                 chunk = data.get("chunk")
                 text = content_text(getattr(chunk, "content", ""))
                 if text:
@@ -244,7 +257,10 @@ async def stream_agent(
                     accumulator.usage = usage
 
             elif kind == "on_tool_start":
-                call_id = str(item.get("run_id") or item.get("name") or "")
+                run_id = item.get("run_id")
+                call_id = str(run_id or item.get("name") or "")
+                if run_id:
+                    active_tools.add(str(run_id))
                 name = str(item.get("name") or "tool")
                 accumulator.start_tool(call_id, name, label=_tool_label(name))
                 yield (
@@ -253,13 +269,20 @@ async def stream_agent(
                 )
 
             elif kind == "on_tool_end":
-                call_id = str(item.get("run_id") or item.get("name") or "")
+                run_id = item.get("run_id")
+                if run_id:
+                    active_tools.discard(str(run_id))
+                call_id = str(run_id or item.get("name") or "")
                 output = data.get("output")
                 summary, spawned = _tool_summary(output)
                 if spawned and accumulator.spawned_run_id is None:
                     accumulator.spawned_run_id = spawned
                 accumulator.finish_tool(
-                    call_id, ok=True, summary=summary, output={"summary": summary}
+                    call_id,
+                    ok=True,
+                    summary=summary,
+                    output={"summary": summary},
+                    spawned_run_id=spawned,
                 )
                 yield (
                     "tool.result",
@@ -296,11 +319,16 @@ def _tool_summary(output: Any) -> tuple[str, str | None]:
     """Extract a short, non-sensitive summary plus the spawned run id."""
     spawned: str | None = None
     payload: Any = output
-    if isinstance(output, str):
+    # ``on_tool_end`` delivers a ToolMessage; its content carries the JSON the
+    # tool returned. Plain strings appear in older LangChain versions.
+    content = getattr(output, "content", None)
+    if content is not None:
+        payload = content
+    if isinstance(payload, str):
         import json as _json
 
         try:
-            payload = _json.loads(output)
+            payload = _json.loads(payload)
         except ValueError:
             payload = None
     if isinstance(payload, dict):
@@ -308,7 +336,7 @@ def _tool_summary(output: Any) -> tuple[str, str | None]:
         if isinstance(candidate, str):
             spawned = candidate
         status = payload.get("status")
-        parts = [str(status)] if status else []
+        parts = [str(status).replace("_", " ")] if status else []
         if payload.get("timed_out"):
             parts.append("timed out")
         if payload.get("approval_pending"):

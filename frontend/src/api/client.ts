@@ -2,6 +2,8 @@ import type {
   ApprovalDecision,
   ChatMessage,
   ChatReplyResponse,
+  ChatStreamDone,
+  ChatStreamHandlers,
   CreateRunPayload,
   DemoIncident,
   HealthResponse,
@@ -198,6 +200,78 @@ export function subscribeRunEvents(
   };
 }
 
+function dispatchChatFrame(frame: string, handlers: ChatStreamHandlers): void {
+  let event = "";
+  const dataLines: string[] = [];
+  for (const line of frame.split("\n")) {
+    if (!line || line.startsWith(":")) continue;
+    if (line.startsWith("event:")) event = line.slice(6).trim();
+    else if (line.startsWith("data:")) dataLines.push(line.slice(5).trim());
+  }
+  if (!event) return;
+  const raw = dataLines.join("\n");
+  if (!raw || raw === "[DONE]") return;
+
+  let payload: unknown;
+  try {
+    payload = JSON.parse(raw);
+  } catch {
+    return;
+  }
+
+  switch (event) {
+    case "message.start":
+      handlers.onStart?.(payload as Parameters<NonNullable<ChatStreamHandlers["onStart"]>>[0]);
+      return;
+    case "text.delta": {
+      const text = (payload as { text?: unknown }).text;
+      if (typeof text === "string") handlers.onTextDelta?.(text);
+      return;
+    }
+    case "tool.start":
+      handlers.onToolStart?.(payload as { call_id: string; name: string; label: string });
+      return;
+    case "tool.progress":
+      handlers.onToolProgress?.(
+        payload as Parameters<NonNullable<ChatStreamHandlers["onToolProgress"]>>[0],
+      );
+      return;
+    case "tool.result":
+      handlers.onToolResult?.(
+        payload as Parameters<NonNullable<ChatStreamHandlers["onToolResult"]>>[0],
+      );
+      return;
+    case "message.done":
+      handlers.onDone?.(payload as ChatStreamDone);
+      return;
+    case "error":
+      handlers.onError?.(payload as { message: string; retryable: boolean });
+      return;
+    default:
+      return;
+  }
+}
+
+export function createSseParser(handlers: ChatStreamHandlers) {
+  let buffer = "";
+  return {
+    push(chunk: string): void {
+      buffer += chunk.replace(/\r\n/g, "\n");
+      let index = buffer.indexOf("\n\n");
+      while (index !== -1) {
+        const frame = buffer.slice(0, index);
+        buffer = buffer.slice(index + 2);
+        dispatchChatFrame(frame, handlers);
+        index = buffer.indexOf("\n\n");
+      }
+    },
+    flush(): void {
+      if (buffer.trim()) dispatchChatFrame(buffer, handlers);
+      buffer = "";
+    },
+  };
+}
+
 function parseJsonLines(text: string): TimelineEvent[] {
   const events: TimelineEvent[] = [];
   for (const line of text.split(/\r?\n/)) {
@@ -240,6 +314,12 @@ export interface WarpTraceClient {
   getArchivedEvents(runId: string, signal?: AbortSignal): Promise<TimelineEvent[]>;
   getChat(runId: string, signal?: AbortSignal): Promise<ChatMessage[]>;
   sendChat(runId: string, message: string, signal?: AbortSignal): Promise<ChatReplyResponse>;
+  streamChat(
+    runId: string,
+    message: string,
+    handlers: ChatStreamHandlers,
+    signal?: AbortSignal,
+  ): Promise<void>;
   pickLocalPath(
     kind: "file" | "folder",
     initialDir?: string,
@@ -321,6 +401,45 @@ export const liveClient: WarpTraceClient = {
       signal,
       timeoutMs: 390_000,
     }),
+  streamChat: async (runId, message, handlers, signal) => {
+    const response = await fetch(apiUrl(`/api/runs/${encodeRunId(runId)}/chat/stream`), {
+      method: "POST",
+      headers: { Accept: "text/event-stream", "Content-Type": "application/json" },
+      body: JSON.stringify({ message }),
+      signal,
+    });
+
+    if (!response.ok) {
+      let detail = response.statusText || "chat stream failed";
+      try {
+        const payload = (await response.json()) as { detail?: unknown };
+        if (typeof payload.detail === "string") detail = payload.detail;
+      } catch {
+        // keep the status text
+      }
+      throw new ApiError(response.status, detail);
+    }
+    if (!response.body) {
+      throw new ApiError(0, "Streaming is not supported by this browser");
+    }
+
+    const parser = createSseParser(handlers);
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        parser.push(decoder.decode(value, { stream: true }));
+      }
+      parser.flush();
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") throw error;
+      throw new ApiError(0, error instanceof Error ? error.message : "stream interrupted");
+    } finally {
+      reader.releaseLock();
+    }
+  },
   pickLocalPath: (kind, initialDir, signal) =>
     request<PickPathResponse>("/api/fs/pick", {
       method: "POST",

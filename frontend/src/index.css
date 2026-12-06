@@ -237,7 +237,95 @@
   .diff-line {
     @apply whitespace-pre-wrap break-words font-mono text-[12px] leading-[1.65];
   }
+
+  /* The caret is the only element that admits a reply is still arriving. */
+  .stream-caret {
+    display: inline-block;
+    width: 0.5ch;
+    height: 1.05em;
+    margin-left: 2px;
+    vertical-align: text-bottom;
+    background-color: rgba(232, 205, 143, 0.75);
+    animation: caret-blink 1.05s steps(1, end) infinite;
+  }
 }
+
+@keyframes caret-blink {
+  0%,
+  55% {
+    opacity: 1;
+  }
+  56%,
+  100% {
+    opacity: 0;
+  }
+}
+
+/* Syntax colours are mapped onto the product palette so a code fence reads as
+   part of the workspace rather than a pasted GitHub snippet. */
+.hljs-comment,
+.hljs-quote {
+  color: #6a6156;
+  font-style: italic;
+}
+
+.hljs-keyword,
+.hljs-selector-tag,
+.hljs-literal,
+.hljs-type {
+  color: #e8cd8f;
+}
+
+.hljs-string,
+.hljs-attr,
+.hljs-template-tag,
+.hljs-addition {
+  color: #8fb598;
+}
+
+.hljs-number,
+.hljs-symbol,
+.hljs-bullet {
+  color: #d5806f;
+}
+
+.hljs-title,
+.hljs-section,
+.hljs-name,
+.hljs-selector-id,
+.hljs-selector-class {
+  color: #b3c2cf;
+}
+
+.hljs-variable,
+.hljs-template-variable,
+.hljs-meta,
+.hljs-built_in {
+  color: #d7b05d;
+}
+
+.hljs-deletion {
+  color: #c46452;
+}
+
+.hljs-emphasis {
+  font-style: italic;
+}
+
+.hljs-strong {
+  font-weight: 600;
+}
+
+/* Fenced code is styled by its own shell; the inline-code chip must not
+   bleed into it (unlabelled fences render an unstyled <code> inside <pre>). */
+.markdown-body pre code {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-size: inherit;
+  color: inherit;
+}
+
 
 @layer utilities {
   .text-balance {

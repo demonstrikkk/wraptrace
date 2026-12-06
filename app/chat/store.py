@@ -53,6 +53,8 @@ def tool_part(
     state: str = "output-available",
     output: Any = None,
     label: str | None = None,
+    summary: str | None = None,
+    spawned_run_id: str | None = None,
 ) -> dict[str, Any]:
     part: dict[str, Any] = {
         "type": TOOL_PART,
@@ -62,6 +64,10 @@ def tool_part(
     }
     if label:
         part["label"] = label
+    if summary:
+        part["summary"] = summary
+    if spawned_run_id:
+        part["spawnedRunId"] = spawned_run_id
     if output is not None:
         part["output"] = output
     return part
@@ -89,6 +95,10 @@ def normalise_part(raw: Any) -> dict[str, Any] | None:
             state=state if isinstance(state, str) else "output-available",
             output=raw.get("output"),
             label=raw.get("label") if isinstance(raw.get("label"), str) else None,
+            summary=raw.get("summary") if isinstance(raw.get("summary"), str) else None,
+            spawned_run_id=(
+                raw.get("spawnedRunId") if isinstance(raw.get("spawnedRunId"), str) else None
+            ),
         )
     return None
 

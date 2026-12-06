@@ -1,14 +1,7 @@
 import { useCallback, useEffect, useState, type DependencyList } from "react";
-import { ApiError } from "../api/client";
+import { describeApiError } from "../lib/errors";
 
-export function describeApiError(error: unknown): string {
-  if (error instanceof ApiError) {
-    if (error.status === 0) return error.detail;
-    return `${error.status} · ${error.detail}`;
-  }
-  if (error instanceof Error) return error.message;
-  return "Something went wrong";
-}
+export { describeApiError };
 
 export interface AsyncResult<T> {
   data: T | null;

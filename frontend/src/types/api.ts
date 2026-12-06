@@ -153,12 +153,63 @@ export interface ApprovalRequest {
   decision?: ApprovalDecision;
 }
 
+export type ChatPart =
+  | { type: "text"; text: string }
+  | {
+      type: "tool";
+      callId: string;
+      name: string;
+      label?: string;
+      state: "input-streaming" | "output-available" | "error";
+      output?: unknown;
+      summary?: string;
+      spawnedRunId?: string;
+      progress?: import("./api").ChatProgressEvent[];
+    };
+
 export interface ChatMessage {
+  id?: string;
   role: "user" | "assistant" | string;
-  content: string;
+  /** Structured content. Absent on legacy/demo messages, which use `content`. */
+  parts?: ChatPart[];
+  /** Derived from text parts on read; kept for legacy and mock payloads. */
+  content?: string;
   ts?: string;
   mode?: LayerMode | string;
   spawned_run_id?: string | null;
+}
+
+export interface ChatProgressEvent {
+  child_run_id: string;
+  node: string;
+  label: string;
+  message?: string;
+  ts?: string | null;
+}
+
+export interface ChatStreamHandlers {
+  onStart?: (payload: { message_id: string; run_id: string; mode: string }) => void;
+  onTextDelta?: (text: string) => void;
+  onToolStart?: (payload: { call_id: string; name: string; label: string }) => void;
+  onToolProgress?: (payload: ChatProgressEvent) => void;
+  onToolResult?: (payload: {
+    call_id: string;
+    ok: boolean;
+    summary: string;
+    spawned_run_id?: string | null;
+  }) => void;
+  onDone?: (payload: ChatStreamDone) => void;
+  onError?: (payload: { message: string; retryable: boolean }) => void;
+}
+
+export interface ChatStreamDone {
+  message_id: string;
+  parts: ChatPart[];
+  mode: LayerMode | string;
+  spawned_run_id: string | null;
+  messages: ChatMessage[];
+  failed?: boolean;
+  usage?: Record<string, unknown>;
 }
 
 export interface ChatHistoryResponse {

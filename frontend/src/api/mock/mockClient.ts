@@ -2,6 +2,7 @@ import type {
   ApprovalDecision,
   ChatMessage,
   ChatReplyResponse,
+  ChatStreamHandlers,
   CreateRunPayload,
   HealthResponse,
   PatchLifecycleState,
@@ -44,6 +45,46 @@ const events = new Map<string, TimelineEvent[]>(
 const listeners = new Map<string, Set<RunEventHandlers>>();
 const simulationStarted = new Set<string>();
 const chatThreads = new Map<string, ChatMessage[]>();
+
+let mockMessageSeq = 0;
+
+function nextMessageId(): string {
+  mockMessageSeq += 1;
+  return `mock_msg_${mockMessageSeq}`;
+}
+
+function appendMockChat(
+  runId: string,
+  message: string,
+  snapshot: RunSnapshot,
+): { reply: string; updated: ChatMessage[]; messageId: string } {
+  const existing = chatThreads.get(runId) ?? [];
+  const now = new Date().toISOString();
+  const diag = snapshot.final_report?.diagnosis;
+  const ver = snapshot.final_report?.verification;
+  const replyLines = [
+    `[demo summary for ${runId}] status: ${snapshot.status}.`,
+    diag?.agreed_diagnosis ? `Diagnosis: ${diag.agreed_diagnosis}` : "Diagnosis pending.",
+    ver?.status ? `Verification: ${ver.status} (${ver.reason ?? ""}).` : "",
+    `Question received: ${JSON.stringify(message)}. Connect the live backend with FRONTIER_API_KEY in .env for interactive tool execution.`,
+  ].filter(Boolean);
+  const reply = replyLines.join("\n");
+  const messageId = nextMessageId();
+  const updated: ChatMessage[] = [
+    ...existing,
+    { id: nextMessageId(), role: "user", parts: [{ type: "text", text: message }], content: message, ts: now },
+    {
+      id: messageId,
+      role: "assistant",
+      parts: [{ type: "text", text: reply }],
+      content: reply,
+      mode: "fixture",
+      ts: now,
+    },
+  ];
+  chatThreads.set(runId, updated);
+  return { reply, updated, messageId };
+}
 
 function emitSnapshot(runId: string): void {
   const snapshot = snapshots.get(runId);
@@ -340,23 +381,7 @@ export const mockClient: WarpTraceClient = {
     await delay(140);
     const snapshot = snapshots.get(runId);
     if (!snapshot) throw new ApiError(404, `run ${runId} not found`);
-    const existing = chatThreads.get(runId) ?? [];
-    const now = new Date().toISOString();
-    const diag = snapshot.final_report?.diagnosis;
-    const ver = snapshot.final_report?.verification;
-    const replyLines = [
-      `[demo summary for ${runId}] status: ${snapshot.status}.`,
-      diag?.agreed_diagnosis ? `Diagnosis: ${diag.agreed_diagnosis}` : "Diagnosis pending.",
-      ver?.status ? `Verification: ${ver.status} (${ver.reason ?? ""}).` : "",
-      `Question received: ${JSON.stringify(message)}. Connect the live backend with FRONTIER_API_KEY in .env for interactive tool execution.`,
-    ].filter(Boolean);
-    const reply = replyLines.join("\n");
-    const updated: ChatMessage[] = [
-      ...existing,
-      { role: "user", content: message, ts: now },
-      { role: "assistant", content: reply, mode: "fixture", ts: now },
-    ];
-    chatThreads.set(runId, updated);
+    const { reply, updated } = appendMockChat(runId, message, snapshot);
     return {
       run_id: runId,
       reply,
@@ -364,6 +389,29 @@ export const mockClient: WarpTraceClient = {
       messages: clone(updated),
       spawned_run_id: null,
     };
+  },
+  async streamChat(
+    runId: string,
+    message: string,
+    handlers: ChatStreamHandlers,
+  ): Promise<void> {
+    await delay(80);
+    const snapshot = snapshots.get(runId);
+    if (!snapshot) throw new ApiError(404, `run ${runId} not found`);
+
+    const { reply, updated, messageId } = appendMockChat(runId, message, snapshot);
+    handlers.onStart?.({ message_id: messageId, run_id: runId, mode: "fixture" });
+    // Demo mode has no model, so the summary arrives in one frame and is
+    // labelled as fixture content rather than pretending to be token-stretched.
+    handlers.onTextDelta?.(reply);
+    handlers.onDone?.({
+      message_id: messageId,
+      parts: [{ type: "text", text: reply }],
+      mode: "fixture",
+      spawned_run_id: null,
+      messages: updated,
+      failed: false,
+    });
   },
   async pickLocalPath(): Promise<PickPathResponse> {
     return {

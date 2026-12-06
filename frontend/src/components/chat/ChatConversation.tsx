@@ -16,32 +16,29 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { isVerification } from "../report/VerificationGates";
 import { ApprovalDecisionNotice, ApprovalRequestCard } from "../report/ApprovalRequestCard";
+import { AssistantBubble, StreamingBubble, UserBubble } from "./ChatMessages";
+import { EventCard } from "../genui/EventCard";
+import { resolveCard } from "../../genui/registry";
 import { Badge } from "../ui/Badge";
 import { Button } from "../ui/Button";
 import { Callout } from "../ui/Callout";
 import { SkeletonRows } from "../ui/Skeleton";
 import { ModeBadge, RunStatusBadge, VerdictBadge } from "../ui/StatusBadge";
-import { stageForNode } from "../../lib/constants";
 import {
   cn,
   formatDateTime,
   formatDuration,
   formatNumber,
-  formatTime,
   humanize,
   timeAgo,
 } from "../../lib/utils";
-import type { ChatMessage, RunSnapshot, StreamStatus, TimelineEvent } from "../../types/api";
-
-function eventTone(node: string): "neutral" | "brass" | "sage" | "steel" | "rust" {
-  if (node === "error") return "rust";
-  if (node === "approval_gate") return "brass";
-  if (node === "verify" || node === "final_report" || node === "promote_patch") return "sage";
-  if (node.includes("specialist") || node.includes("consensus") || node.includes("debate")) {
-    return "steel";
-  }
-  return "neutral";
-}
+import type {
+  ChatMessage,
+  ChatPart,
+  RunSnapshot,
+  StreamStatus,
+  TimelineEvent,
+} from "../../types/api";
 
 function ActivityLog({
   events,
@@ -128,59 +125,15 @@ function ActivityLog({
             if (distance < 40 && !follow) setFollow(true);
             if (distance >= 40 && follow) setFollow(false);
           }}
-          className="max-h-[22rem] overflow-y-auto scroll-area"
+          className="max-h-[26rem] space-y-1.5 overflow-y-auto scroll-area p-2"
         >
-          <ul className="divide-y divide-graphite-700/40">
-            {events.map((event, index) => {
-              const stage = stageForNode(event.node);
-              return (
-                <li
-                  key={`${event.seq ?? "e"}-${event.ts}-${event.node}-${index}`}
-                  className="flex gap-3 px-3 py-2.5"
-                >
-                  <div className="flex w-14 shrink-0 flex-col items-end gap-0.5 pt-0.5">
-                    <span className="mono text-[9px] text-ivory-600">{formatTime(event.ts)}</span>
-                    {typeof event.seq === "number" ? (
-                      <span className="mono text-[9px] text-ivory-700">#{event.seq}</span>
-                    ) : null}
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <Badge tone={eventTone(event.node)} mono className="text-[9px]">
-                        {event.node}
-                      </Badge>
-                      {stage ? (
-                        <span className="text-[9px] uppercase tracking-[0.08em] text-ivory-700">
-                          {stage.label}
-                        </span>
-                      ) : null}
-                      {event.tool ? <Badge tone="steel">{String(event.tool)}</Badge> : null}
-                    </div>
-                    <p
-                      className={cn(
-                        "mt-1 whitespace-pre-wrap break-words text-[11px] leading-relaxed",
-                        event.node === "error" ? "text-rust-100" : "text-ivory-300",
-                      )}
-                    >
-                      {event.message}
-                    </p>
-                    {Array.isArray(event.files) && event.files.length > 0 ? (
-                      <div className="mt-1.5 flex flex-wrap gap-1">
-                        {event.files.slice(0, 6).map((file) => (
-                          <span
-                            key={String(file)}
-                            className="mono rounded-xs border border-graphite-700 bg-graphite-925 px-1.5 py-0.5 text-[9px] text-ivory-500"
-                          >
-                            {String(file)}
-                          </span>
-                        ))}
-                      </div>
-                    ) : null}
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
+          {events.map((event, index) => (
+            <EventCard
+              key={`${event.seq ?? "e"}-${event.ts}-${event.node}-${index}`}
+              spec={resolveCard(event)}
+              density="compact"
+            />
+          ))}
         </div>
       )}
 
@@ -396,6 +349,7 @@ export interface ChatConversationProps {
   } | null;
   demo: boolean;
   chatMessages?: ChatMessage[];
+  chatStreaming?: ChatPart[] | null;
   chatSending?: boolean;
   chatError?: string | null;
   onReload: () => void;
@@ -415,6 +369,7 @@ export function ChatConversation({
   decisionNotice,
   demo,
   chatMessages = [],
+  chatStreaming = null,
   chatSending = false,
   chatError = null,
   onReload,
@@ -560,67 +515,18 @@ export function ChatConversation({
       </div>
 
       {chatMessages.map((msg, index) => {
-        const isUser = msg.role === "user";
-        if (isUser) {
-          return (
-            <div key={`${msg.ts ?? "u"}-${index}`} className="flex justify-end">
-              <div className="max-w-[86%] rounded-md rounded-br-xs border border-brass-500/25 bg-brass-500/[0.08] px-4 py-2.5">
-                <div className="flex items-center gap-2">
-                  <span className="label-caps text-brass-200/80">You</span>
-                  {msg.ts ? (
-                    <span className="mono ml-auto text-[9px] text-ivory-600">{formatTime(msg.ts)}</span>
-                  ) : null}
-                </div>
-                <p className="mt-1 whitespace-pre-wrap text-sm leading-relaxed text-ivory-100">
-                  {msg.content}
-                </p>
-              </div>
-            </div>
-          );
-        }
-        return (
-          <div key={`${msg.ts ?? "a"}-${index}`} className="flex gap-3">
-            <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-sm border border-steel-500/30 bg-steel-500/10 text-steel-200">
-              <Sparkles className="h-4 w-4" />
-            </span>
-            <div className="min-w-0 flex-1 rounded-md rounded-tl-xs border border-graphite-700/80 bg-graphite-900/75 px-4 py-3">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-xs font-semibold text-ivory-100">WarpTrace agent</span>
-                {msg.mode ? (
-                  <Badge tone={msg.mode === "live" ? "sage" : "brass"} className="text-[9px]">
-                    {msg.mode}
-                  </Badge>
-                ) : null}
-                {msg.spawned_run_id ? (
-                  <Link
-                    to={`/chat/${encodeURIComponent(msg.spawned_run_id)}`}
-                    className="mono inline-flex items-center gap-1 rounded-xs border border-brass-500/35 bg-brass-500/10 px-2 py-0.5 text-[10px] text-brass-200 hover:bg-brass-500/20"
-                  >
-                    Run {msg.spawned_run_id}
-                    <ArrowUpRight className="h-3 w-3" />
-                  </Link>
-                ) : null}
-                {msg.ts ? (
-                  <span className="mono ml-auto text-[9px] text-ivory-600">{formatTime(msg.ts)}</span>
-                ) : null}
-              </div>
-              <div className="mt-2 whitespace-pre-wrap break-words text-xs leading-relaxed text-ivory-200">
-                {msg.content}
-              </div>
-            </div>
-          </div>
+        const key = msg.id ?? `${msg.role}-${msg.ts ?? index}`;
+        return msg.role === "user" ? (
+          <UserBubble key={key} message={msg} />
+        ) : (
+          <AssistantBubble key={key} message={msg} />
         );
       })}
 
-      {chatSending ? (
-        <div className="flex gap-3">
-          <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-sm border border-brass-500/30 bg-brass-500/10 text-brass-200">
-            <Loader2 className="h-4 w-4 animate-spin" />
-          </span>
-          <div className="min-w-0 flex-1 rounded-md rounded-tl-xs border border-graphite-700/80 bg-graphite-900/60 px-4 py-3 text-xs text-ivory-400">
-            Running agent reasoning / isolated CUDA verification... This may take up to a few minutes if executing a full live pass.
-          </div>
-        </div>
+      {chatStreaming ? (
+        <StreamingBubble parts={chatStreaming} />
+      ) : chatSending ? (
+        <StreamingBubble parts={[]} />
       ) : null}
 
       {chatError ? (
