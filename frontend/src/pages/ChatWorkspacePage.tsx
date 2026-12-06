@@ -193,7 +193,7 @@ export function ChatWorkspacePage() {
           <div className="flex min-w-0 items-center gap-2 text-xs text-ivory-500">
             <MessageSquare className="h-3.5 w-3.5 shrink-0 text-brass-300" />
             <span className="hidden sm:inline">Conversation</span>
-            <span className="hidden text-ivory-700 sm:inline">/</span>
+            <span className="hidden text-ivory-600 sm:inline">/</span>
             <span className="mono truncate text-ivory-300">
               {runId ?? "New investigation"}
             </span>

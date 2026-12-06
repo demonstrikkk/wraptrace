@@ -71,7 +71,7 @@ export function DiffViewer({
                   key={line.lineNumber}
                   className={cn("diff-line flex gap-3 px-3", LINE_CLASSES[line.kind])}
                 >
-                  <span className="w-8 shrink-0 select-none text-right text-ivory-700">
+                  <span className="w-8 shrink-0 select-none text-right text-ivory-600">
                     {line.lineNumber}
                   </span>
                   <span className="min-w-0 whitespace-pre-wrap break-all">{line.text || " "}</span>

@@ -105,7 +105,7 @@ export function EventCard({
                 {provenanceLabel(spec.provenance)} data
               </Badge>
             ) : null}
-            <span className="mono ml-auto shrink-0 text-[9px] text-ivory-700">
+            <span className="mono ml-auto shrink-0 text-[9px] text-ivory-600">
               {formatTime(typeof spec.raw.ts === "string" ? spec.raw.ts : null)}
             </span>
           </div>
@@ -169,7 +169,7 @@ export function EventCard({
           ) : null}
 
           {spec.artifact ? (
-            <p className="mono mt-1.5 truncate text-[9px] text-ivory-700" title={spec.artifact}>
+            <p className="mono mt-1.5 truncate text-[9px] text-ivory-600" title={spec.artifact}>
               artifact · {spec.artifact}
             </p>
           ) : null}

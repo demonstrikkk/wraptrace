@@ -41,9 +41,9 @@ export function EvidenceList({
     <div className={className}>
       <div className="mb-2 flex flex-wrap items-center gap-2 text-2xs text-ivory-600">
         <span className="mono">{sorted.length} items</span>
-        <span className="text-ivory-700">·</span>
+        <span className="text-ivory-600">·</span>
         <span>{measurements} measurement-weighted</span>
-        <span className="text-ivory-700">·</span>
+        <span className="text-ivory-600">·</span>
         <span>Weights: 3 measurement, 2 repository, 1 extraction, 0 assertion</span>
       </div>
       <ul className="divide-y divide-graphite-700/50 rounded-sm border border-graphite-700/70">

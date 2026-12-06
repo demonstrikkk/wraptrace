@@ -169,7 +169,7 @@ export function ChatSidebar({
                       >
                         {run.run_id}
                       </span>
-                      <span className="ml-auto shrink-0 text-[9px] text-ivory-700">
+                      <span className="ml-auto shrink-0 text-[9px] text-ivory-600">
                         {timeAgo(run.finished_at ?? run.generated_at ?? run.created_at)}
                       </span>
                     </div>

@@ -125,7 +125,7 @@ export function ToolPartCard({ part }: { part: ToolChatPart }) {
                     ) : null}
                   </span>
                   {event.ts ? (
-                    <span className="mono shrink-0 text-[9px] text-ivory-700">
+                    <span className="mono shrink-0 text-[9px] text-ivory-600">
                       {formatTime(event.ts)}
                     </span>
                   ) : null}

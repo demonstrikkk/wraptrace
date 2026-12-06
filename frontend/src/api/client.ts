@@ -8,7 +8,9 @@ import type {
   DemoIncident,
   HealthResponse,
   HistoricalCorpusIncident,
+  LayerMode,
   PickPathResponse,
+  RunMode,
   RunSnapshot,
   RunSummary,
   StreamStatus,
@@ -272,6 +274,52 @@ export function createSseParser(handlers: ChatStreamHandlers) {
   };
 }
 
+function asLayerMode(value: unknown): LayerMode {
+  return value === "live" ? "live" : "fixture";
+}
+
+function asRunMode(value: unknown): RunMode {
+  return value === "live" || value === "mixed" ? value : "fixture";
+}
+
+/**
+ * Health is the first call the shell makes, and it renders fields directly.
+ * A backend that predates a field (or a proxy that truncates the body) must
+ * degrade to a readable, conservative state instead of throwing inside the
+ * sidebar. Unknown or missing layer modes resolve to "fixture", which can
+ * never make a demo value look like a live measurement.
+ */
+export function normaliseHealth(raw: unknown): HealthResponse {
+  const payload =
+    raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
+  const modes =
+    payload.modes && typeof payload.modes === "object"
+      ? (payload.modes as Record<string, unknown>)
+      : {};
+  return {
+    ok: payload.ok === true,
+    version: typeof payload.version === "string" ? payload.version : "unknown",
+    modes: {
+      run_mode: asRunMode(modes.run_mode),
+      sie: asLayerMode(modes.sie),
+      llm: asLayerMode(modes.llm),
+      tools: asLayerMode(modes.tools),
+    },
+    repository_root:
+      typeof payload.repository_root === "string" ? payload.repository_root : "",
+    fixture_root: typeof payload.fixture_root === "string" ? payload.fixture_root : "",
+    approval_required: payload.approval_required === true,
+    orchestrators: Array.isArray(payload.orchestrators)
+      ? (payload.orchestrators as HealthResponse["orchestrators"])
+      : [],
+    features:
+      payload.features && typeof payload.features === "object"
+        ? (payload.features as Record<string, boolean>)
+        : {},
+    demo: payload.demo === true || undefined,
+  };
+}
+
 function parseJsonLines(text: string): TimelineEvent[] {
   const events: TimelineEvent[] = [];
   for (const line of text.split(/\r?\n/)) {
@@ -333,7 +381,10 @@ export interface WarpTraceClient {
 
 export const liveClient: WarpTraceClient = {
   kind: "live",
-  getHealth: (signal) => request<HealthResponse>("/api/health", { signal, timeoutMs: 4_000 }),
+  getHealth: async (signal) =>
+    normaliseHealth(
+      await request<unknown>("/api/health", { signal, timeoutMs: 4_000 }),
+    ),
   getDemoIncident: (signal) => request<DemoIncident>("/api/incidents/demo", { signal }),
   getTools: (signal) => request<ToolCatalog>("/api/tools", { signal }),
   getHistoryIncidents: async (signal) => {

@@ -54,6 +54,13 @@ function ActivityLog({
   const [follow, setFollow] = useState(true);
   const logRef = useRef<HTMLDivElement | null>(null);
   const live = stream.state === "live";
+  // A terminal run never opens a stream; its events are the archived log. Calling
+  // that "idle" would imply a stream is still expected to arrive.
+  const archived =
+    status === "completed" ||
+    status === "failed" ||
+    status === "cancelled" ||
+    status === "canceled";
 
   useEffect(() => {
     if (!follow) return;
@@ -85,9 +92,13 @@ function ActivityLog({
               ? "Connecting to event stream"
               : stream.state === "reconnecting"
                 ? "Reconnecting"
-                : stream.state === "done"
-                  ? "Event stream complete"
-                  : "Event stream idle"}
+                : stream.state === "unavailable"
+                  ? "Event stream unavailable"
+                  : stream.state === "done"
+                    ? "Event stream complete"
+                    : archived
+                      ? "Event log archived"
+                      : "Event stream idle"}
         </span>
         <span className="mono text-[10px] text-ivory-600">
           {events.length} event{events.length === 1 ? "" : "s"}
@@ -504,7 +515,7 @@ export function ChatConversation({
                 </div>
               )}
 
-              <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-graphite-700/50 pt-2 text-[9px] uppercase tracking-[0.1em] text-ivory-700">
+              <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-graphite-700/50 pt-2 text-[9px] uppercase tracking-[0.1em] text-ivory-600">
                 <span>Started {formatDateTime(snapshot.created_at)}</span>
                 {snapshot.finished_at ? <span>Finished {formatDateTime(snapshot.finished_at)}</span> : null}
                 {snapshot.persisted ? <span>Persisted record</span> : <span>Active session</span>}

@@ -95,7 +95,7 @@ export function WorkflowRail({
                     ) : current ? (
                       <Loader2 className="h-3 w-3 animate-spin text-brass-300" />
                     ) : (
-                      <Circle className="h-2.5 w-2.5 text-ivory-700" />
+                      <Circle className="h-2.5 w-2.5 text-ivory-600" />
                     )}
                   </div>
                   <div

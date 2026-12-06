@@ -26,7 +26,7 @@ function EventRow({ event, artifactHref }: { event: TimelineEvent; artifactHref?
       <div className="flex w-[4.4rem] shrink-0 flex-col items-end pt-0.5">
         <span className="mono text-[10px] text-ivory-600">{formatTime(event.ts)}</span>
         {typeof event.seq === "number" ? (
-          <span className="mono text-[10px] text-ivory-700">#{event.seq}</span>
+          <span className="mono text-[10px] text-ivory-600">#{event.seq}</span>
         ) : null}
       </div>
       <div className="relative flex flex-col items-center">
@@ -43,7 +43,7 @@ function EventRow({ event, artifactHref }: { event: TimelineEvent; artifactHref?
           <Badge tone={nodeTone(event.node)} mono>
             {event.node}
           </Badge>
-          {stage ? <span className="text-[10px] text-ivory-700">{stage.label}</span> : null}
+          {stage ? <span className="text-[10px] text-ivory-600">{stage.label}</span> : null}
           {event.tool ? <Badge tone="steel">{event.tool}</Badge> : null}
           {typeof event.weight === "number" ? (
             <Badge tone="neutral" mono>

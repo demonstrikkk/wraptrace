@@ -211,7 +211,7 @@ export function RetroAiChat({
                       <Command className="h-2.5 w-2.5" />
                       Ctrl + Enter
                     </span>
-                    <span className="text-ivory-700">/</span>
+                    <span className="text-ivory-600">/</span>
                     <span className="text-[10px] text-ivory-600">
                       Opens the full form before anything runs
                     </span>

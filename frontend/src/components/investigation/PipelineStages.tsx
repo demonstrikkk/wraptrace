@@ -55,7 +55,7 @@ export function PipelineStages({
                 ) : current ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin text-brass-300" />
                 ) : (
-                  <Circle className="h-3 w-3 text-ivory-700" />
+                  <Circle className="h-3 w-3 text-ivory-600" />
                 )}
                 <span
                   className={cn(
@@ -65,7 +65,7 @@ export function PipelineStages({
                 >
                   {stage.label}
                 </span>
-                <span className="mono ml-auto text-[10px] text-ivory-700">
+                <span className="mono ml-auto text-[10px] text-ivory-600">
                   {String(index + 1).padStart(2, "0")}
                 </span>
               </div>
@@ -102,7 +102,7 @@ export function PipelineStages({
                   ? "border-sage-400/50 bg-sage-500/20 text-sage-300"
                   : current
                     ? "border-brass-400/60 bg-brass-500/20 text-brass-200"
-                    : "border-graphite-600 bg-graphite-900 text-ivory-700",
+                    : "border-graphite-600 bg-graphite-900 text-ivory-600",
               )}
             >
               {reached ? (
@@ -122,7 +122,7 @@ export function PipelineStages({
                   {stage.label}
                 </span>
                 {event ? (
-                  <span className="mono shrink-0 text-[10px] text-ivory-700">
+                  <span className="mono shrink-0 text-[10px] text-ivory-600">
                     {event.ts ? new Date(event.ts).toLocaleTimeString([], { hour12: false }) : ""}
                   </span>
                 ) : null}
@@ -132,7 +132,7 @@ export function PipelineStages({
                   {event.message}
                 </p>
               ) : showDescription ? (
-                <p className="mt-0.5 text-[11px] leading-snug text-ivory-700">{stage.description}</p>
+                <p className="mt-0.5 text-[11px] leading-snug text-ivory-600">{stage.description}</p>
               ) : null}
             </div>
           </li>

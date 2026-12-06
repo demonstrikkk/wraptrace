@@ -82,7 +82,7 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
       <nav className="relative flex-1 overflow-y-auto px-2.5 py-4 scroll-area" aria-label="Primary">
         <div className="flex items-center justify-between px-2.5 pb-2">
           <span className="label-caps">Workspace</span>
-          <span className="mono text-[9px] uppercase tracking-[0.16em] text-ivory-700">cmd</span>
+          <span className="mono text-[9px] uppercase tracking-[0.16em] text-ivory-600">cmd</span>
         </div>
         <ul className="space-y-0.5">
           {NAV_ITEMS.map((item) => (
@@ -194,6 +194,16 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
             <li className="flex items-center gap-1.5">
               <Command className="h-3 w-3 text-brass-300" />
               Human approval gate
+              {health ? (
+                <span
+                  className={cn(
+                    "ml-auto text-[9px] uppercase tracking-[0.08em]",
+                    health.approval_required ? "text-sage-300" : "text-ivory-600",
+                  )}
+                >
+                  {health.approval_required ? "enforced" : "not enforced"}
+                </span>
+              ) : null}
             </li>
             <li className="flex items-center gap-1.5">
               <GitPullRequest className="h-3 w-3 text-steel-300" />
@@ -288,7 +298,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             >
               WarpTrace
             </Link>
-            <span className="text-ivory-700">/</span>
+            <span className="text-ivory-600">/</span>
             <span className="truncate text-ivory-200">{sectionLabel(location.pathname)}</span>
             <span className="hidden items-center gap-1.5 rounded-xs border border-graphite-700/70 bg-graphite-925/60 px-1.5 py-0.5 text-[9px] uppercase tracking-[0.12em] text-ivory-600 md:inline-flex">
               <Activity className="h-2.5 w-2.5 text-brass-300" />

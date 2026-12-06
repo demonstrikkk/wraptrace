@@ -90,7 +90,8 @@ export function UserBubble({ message }: { message: ChatMessage }) {
       transition={motionPresets.messageTransition}
       className="flex justify-end"
     >
-      <div className="max-w-[86%] rounded-md rounded-br-xs border border-brass-500/25 bg-brass-500/[0.08] px-4 py-2.5">        <div className="flex items-center gap-2">
+      <div className="max-w-[86%] rounded-md rounded-br-xs border border-brass-500/25 bg-brass-500/[0.08] px-4 py-2.5">
+        <div className="flex items-center gap-2">
           <User className="h-3 w-3 text-brass-300/80" aria-hidden="true" />
           <span className="label-caps text-brass-200/80">You</span>
           {message.ts ? (

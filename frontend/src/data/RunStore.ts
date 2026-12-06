@@ -41,6 +41,7 @@ interface RunRuntime {
   unsubscribe: (() => void) | null;
   loadToken: number;
   loaded: boolean;
+  inflight: boolean;
 }
 
 const EMPTY_ENTRY: RunEntry = {
@@ -68,6 +69,7 @@ function runtimeFor(runId: string): RunRuntime {
       unsubscribe: null,
       loadToken: 0,
       loaded: false,
+      inflight: false,
     };
     runtimes.set(runId, runtime);
   }
@@ -161,13 +163,19 @@ function stopStreaming(runId: string): void {
 
 async function load(runId: string, client: WarpTraceClient, force: boolean): Promise<void> {
   const runtime = runtimeFor(runId);
-  if (runtime.loaded && !force) return;
+  // Two components mounting in the same tick both call `acquireRun`; the
+  // second must join the load already in flight rather than start its own.
+  // An aborted controller is not a load to join: React StrictMode releases and
+  // re-acquires on mount, and navigation can abandon a request at any time.
+  const inflight = runtime.controller !== null && !runtime.controller.signal.aborted;
+  if (!force && (runtime.loaded || (runtime.inflight && inflight))) return;
 
   // A newer load supersedes the old one; the token prevents a late response
   // from an aborted request overwriting fresher data.
   runtime.controller?.abort();
   const controller = new AbortController();
   runtime.controller = controller;
+  runtime.inflight = true;
   const token = ++runtime.loadToken;
 
   update(runId, { loading: true, error: null });
@@ -179,9 +187,18 @@ async function load(runId: string, client: WarpTraceClient, force: boolean): Pro
 
   if (token !== runtime.loadToken) return;
 
+  // The last subscriber left mid-load. The entry is incomplete, so it must not
+  // be treated as loaded: a later acquire has to fetch again rather than sit
+  // on a permanent skeleton.
+  if (controller.signal.aborted) {
+    runtime.inflight = false;
+    update(runId, { loading: false });
+    return;
+  }
+
   if (runResult.status === "fulfilled") {
     update(runId, { snapshot: runResult.value, error: null });
-  } else if (!controller.signal.aborted) {
+  } else {
     update(runId, { error: describeApiError(runResult.reason) });
   }
 
@@ -195,6 +212,7 @@ async function load(runId: string, client: WarpTraceClient, force: boolean): Pro
 
   update(runId, { loading: false });
   runtime.loaded = true;
+  runtime.inflight = false;
 
   if (!controller.signal.aborted) startStreaming(runId, client);
 }
@@ -212,6 +230,7 @@ export function acquireRun(runId: string, client: WarpTraceClient): () => void {
   if (runtime.client && runtime.client !== client) {
     runtime.client = client;
     runtime.loaded = false;
+    runtime.inflight = false;
     runtime.controller?.abort();
     runtime.unsubscribe?.();
     runtime.unsubscribe = null;
