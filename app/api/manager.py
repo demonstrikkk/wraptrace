@@ -13,6 +13,7 @@ deliberate later step rather than something this console pretends to do.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import os
@@ -39,6 +40,8 @@ from app.models.llm_live import LiveLLMFactory
 from app.nodes.debate.parsing import content_text
 from app.orchestration import OrchestratorRegistry
 from app.runtime import RunRequest
+from app.chat import store as chat_store
+from app.chat.stream import StreamAccumulator, stream_agent
 
 logger = logging.getLogger(__name__)
 
@@ -162,6 +165,23 @@ class RunSession:
                 "budgets": self.context.budgets.snapshot(),
                 "metrics": self.context.metrics.snapshot(),
             }
+
+
+@dataclass
+class ChatTurn:
+    """Everything one prepared chat turn needs, shared by both transports."""
+
+    run_id: str
+    message: str
+    ctx_payload: dict[str, Any]
+    history: list[dict[str, Any]]
+    modes: Any
+    agent: Any | None = None
+    model: Any | None = None
+    system: str = ""
+    lc_messages: list[Any] = field(default_factory=list)
+    child_runs: list[str] = field(default_factory=list)
+    spawned_run_ids: list[str] = field(default_factory=list)
 
 
 class RunManager:
@@ -560,14 +580,15 @@ class RunManager:
     def get_chat(self, run_id: str) -> list[dict[str, Any]]:
         if self.describe(run_id) is None:
             raise RunNotFound(run_id)
-        path = self._chat_path(run_id)
-        if not path.is_file():
-            return []
-        try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-        except json.JSONDecodeError:
-            return []
-        return data if isinstance(data, list) else []
+        return chat_store.load(self._chat_path(run_id))
+
+    def _save_chat(self, run_id: str, messages: list[dict[str, Any]]) -> None:
+        chat_store.save(self._chat_path(run_id), messages)
+
+    def _append_chat(self, run_id: str, *messages: dict[str, Any]) -> list[dict[str, Any]]:
+        updated = [*chat_store.load(self._chat_path(run_id)), *messages]
+        self._save_chat(run_id, updated)
+        return updated
 
     def _load_request_meta(self, run_id: str) -> dict[str, Any]:
         with self._lock:
@@ -634,8 +655,21 @@ class RunManager:
             ),
         }
 
-    def run_and_wait(self, payload: dict[str, Any], *, timeout_s: float = 240.0) -> dict[str, Any]:
+    def run_and_wait(
+        self,
+        payload: dict[str, Any],
+        *,
+        timeout_s: float = 240.0,
+        on_created: Any = None,
+    ) -> dict[str, Any]:
         session = self.create(payload)
+        if on_created is not None:
+            # Fired before the run starts so a streaming caller can attach to the
+            # child's event log immediately instead of waiting for completion.
+            try:
+                on_created(session.run_id)
+            except Exception:  # noqa: BLE001 - never fail a run for a telemetry hook
+                logger.warning("on_created hook failed for %s", session.run_id, exc_info=True)
         self.start(session)
         deadline = time.monotonic() + timeout_s
         while time.monotonic() < deadline:
@@ -678,132 +712,317 @@ class RunManager:
         )
         return "\n".join(parts)
 
-    def chat(self, run_id: str, message: str) -> dict[str, Any]:
+    # -- chat turns -------------------------------------------------------
+    def _prepare_chat_turn(self, run_id: str, message: str) -> ChatTurn:
+        """Assemble everything a chat turn needs, exactly once.
+
+        Both transports run through this, so prompts, tool wiring and context
+        assembly cannot drift apart between streaming and blocking callers.
+        """
         ctx_payload = self._chat_context_payload(run_id)
         history = self.get_chat(run_id)
         modes = resolve_modes(self.settings)
-        spawned_run_ids: list[str] = []
+        turn = ChatTurn(
+            run_id=run_id,
+            message=message,
+            ctx_payload=ctx_payload,
+            history=history,
+            modes=modes,
+        )
+        if modes.llm is not LayerMode.LIVE:
+            return turn
 
-        if modes.llm is LayerMode.LIVE:
-            model = LiveLLMFactory(self.settings).for_role("chat")
-            req_meta = ctx_payload.get("request") or {}
+        model = LiveLLMFactory(self.settings).for_role("chat")
+        turn.model = model
+        req_meta = ctx_payload.get("request") or {}
 
-            def _run_live_pipeline(
-                incident_prompt: str,
-                cuda_or_training_command: str | None = None,
-                repo_root: str | None = None,
-                file_paths: list[str] | None = None,
-            ) -> str:
-                """Run a fresh live diagnosis, isolated patch, profiling, and verification pass."""
-                cmd = (cuda_or_training_command or "").strip() or req_meta.get("training_command")
-                chosen_repo = (repo_root or "").strip() or req_meta.get("repo_root") or str(self.settings.repository_root)
-                chosen_scripts = (
-                    list(file_paths)
-                    if file_paths
-                    else list(req_meta.get("existing_script_paths") or [])
-                )
-                payload: dict[str, Any] = {
-                    "incident_id": self.new_run_id(),
-                    "text": incident_prompt.strip()
-                    or (
-                        "Analyze the target code, optimize bottlenecks on an isolated copy, "
-                        "benchmark/profile improvements, and pause for approval."
-                    ),
-                    "repo_root": chosen_repo,
-                    "existing_script_paths": chosen_scripts,
-                    "training_command": cmd,
-                    "tools_mode": "live",
-                }
-                try:
-                    result = self.run_and_wait(payload, timeout_s=360.0)
-                except Exception as exc:  # noqa: BLE001
-                    return json.dumps({"status": "error", "error": f"{type(exc).__name__}: {exc}"})
-                spawned_run_ids.append(str(result["run_id"]))
-                return json.dumps(result, indent=2, default=str)
-
-            live_tool = StructuredTool.from_function(
-                func=_run_live_pipeline,
-                name="run_live_diagnosis_and_optimization",
-                description=(
-                    "Execute a real live WarpTrace run on the target repository: compiles/runs "
-                    "CUDA or training code on an isolated copy, collects nsys/ncu and runtime "
-                    "profiles into SQLite, debates root causes, proposes and benchmarks an "
-                    "optimized patch on the isolated copy, and pauses at the approval gate "
-                    "before modifying the real repository."
+        def _payload(
+            incident_prompt: str,
+            cuda_or_training_command: str | None,
+            repo_root: str | None,
+            file_paths: list[str] | None,
+        ) -> dict[str, Any]:
+            cmd = (cuda_or_training_command or "").strip() or req_meta.get("training_command")
+            chosen_repo = (
+                (repo_root or "").strip()
+                or req_meta.get("repo_root")
+                or str(self.settings.repository_root)
+            )
+            chosen_scripts = (
+                list(file_paths)
+                if file_paths
+                else list(req_meta.get("existing_script_paths") or [])
+            )
+            return {
+                "incident_id": self.new_run_id(),
+                "text": incident_prompt.strip()
+                or (
+                    "Analyze the target code, optimize bottlenecks on an isolated copy, "
+                    "benchmark/profile improvements, and pause for approval."
                 ),
-            )
-            system = (
-                "You are the WarpTrace engineering assistant. "
-                "When answering questions about an existing run, cite ONLY observed facts from "
-                "RUN CONTEXT or tool outputs and never invent metrics or unmeasured claims. "
-                "Whenever the user asks you to diagnose, optimize, compile, profile, patch, or "
-                "re-test the CUDA or training code, you MUST call "
-                "`run_live_diagnosis_and_optimization` once (do NOT claim you lack shell, GPU, "
-                "nvcc, nsys, or ncu access, and do not call the tool repeatedly in the same turn). "
-                "After the tool completes, report the spawned `run_id`, measured diagnosis, code "
-                "diff, verification verdict, SQL nsys/ncu profile status, and before/after "
-                "improvement metrics, and tell the user they can approve applying the patch to "
-                "the real file. "
-                "When the user asks for complete source code or to finish an incomplete listing, "
-                "omit redundant prose tables and duplicate baseline copies—output the clean, "
-                "complete, self-contained file directly so it finishes cleanly."
-            )
-            lc_messages: list[Any] = [
-                HumanMessage(content="RUN CONTEXT:\n" + json.dumps(ctx_payload, indent=2, default=str)),
-            ]
-            for item in history[-10:]:
-                if item.get("role") == "user":
-                    lc_messages.append(HumanMessage(content=str(item.get("content", ""))))
-                elif item.get("role") == "assistant":
-                    lc_messages.append(AIMessage(content=str(item.get("content", ""))))
-            lc_messages.append(HumanMessage(content=message))
+                "repo_root": chosen_repo,
+                "existing_script_paths": chosen_scripts,
+                "training_command": cmd,
+                "tools_mode": "live",
+            }
 
-            agent = create_react_agent(model, tools=[live_tool], prompt=system)
-            agent_state = agent.invoke({"messages": lc_messages}, config={"recursion_limit": 8})
+        def _run_live_pipeline(
+            incident_prompt: str,
+            cuda_or_training_command: str | None = None,
+            repo_root: str | None = None,
+            file_paths: list[str] | None = None,
+        ) -> str:
+            """Run a fresh live diagnosis, isolated patch, profiling, and verification pass."""
+            payload = _payload(
+                incident_prompt, cuda_or_training_command, repo_root, file_paths
+            )
+            try:
+                result = self.run_and_wait(
+                    payload,
+                    timeout_s=360.0,
+                    on_created=turn.child_runs.append,
+                )
+            except Exception as exc:  # noqa: BLE001
+                return json.dumps({"status": "error", "error": f"{type(exc).__name__}: {exc}"})
+            turn.spawned_run_ids.append(str(result["run_id"]))
+            return json.dumps(result, indent=2, default=str)
+
+        async def _run_live_pipeline_async(
+            incident_prompt: str,
+            cuda_or_training_command: str | None = None,
+            repo_root: str | None = None,
+            file_paths: list[str] | None = None,
+        ) -> str:
+            # The pipeline is synchronous subprocess/SQLite work. Offload it so the
+            # event loop keeps streaming child-run progress during a real run.
+            return await asyncio.to_thread(
+                _run_live_pipeline,
+                incident_prompt,
+                cuda_or_training_command,
+                repo_root,
+                file_paths,
+            )
+
+        live_tool = StructuredTool.from_function(
+            func=_run_live_pipeline,
+            coroutine=_run_live_pipeline_async,
+            name="run_live_diagnosis_and_optimization",
+            description=(
+                "Execute a real live WarpTrace run on the target repository: compiles/runs "
+                "CUDA or training code on an isolated copy, collects nsys/ncu and runtime "
+                "profiles into SQLite, debates root causes, proposes and benchmarks an "
+                "optimized patch on the isolated copy, and pauses at the approval gate "
+                "before modifying the real repository."
+            ),
+        )
+        system = (
+            "You are the WarpTrace engineering assistant. "
+            "When answering questions about an existing run, cite ONLY observed facts from "
+            "RUN CONTEXT or tool outputs and never invent metrics or unmeasured claims. "
+            "Whenever the user asks you to diagnose, optimize, compile, profile, patch, or "
+            "re-test the CUDA or training code, you MUST call "
+            "`run_live_diagnosis_and_optimization` once (do NOT claim you lack shell, GPU, "
+            "nvcc, nsys, or ncu access, and do not call the tool repeatedly in the same turn). "
+            "After the tool completes, report the spawned `run_id`, measured diagnosis, code "
+            "diff, verification verdict, SQL nsys/ncu profile status, and before/after "
+            "improvement metrics, and tell the user they can approve applying the patch to "
+            "the real file. "
+            "When the user asks for complete source code or to finish an incomplete listing, "
+            "omit redundant prose tables and duplicate baseline copies—output the clean, "
+            "complete, self-contained file directly so it finishes cleanly."
+        )
+        lc_messages: list[Any] = [
+            HumanMessage(
+                content="RUN CONTEXT:\n" + json.dumps(ctx_payload, indent=2, default=str)
+            ),
+        ]
+        for item in history[-10:]:
+            content = chat_store.message_text(item)
+            if item.get("role") == "user":
+                lc_messages.append(HumanMessage(content=content))
+            elif item.get("role") == "assistant":
+                lc_messages.append(AIMessage(content=content))
+        lc_messages.append(HumanMessage(content=message))
+
+        turn.system = system
+        turn.lc_messages = lc_messages
+        turn.agent = create_react_agent(model, tools=[live_tool], prompt=system)
+        return turn
+
+    def _record_chat_turn(
+        self,
+        turn: ChatTurn,
+        *,
+        message_id: str,
+        parts: list[dict[str, Any]],
+        spawned: str | None,
+    ) -> list[dict[str, Any]]:
+        now = _now()
+        user_message: dict[str, Any] = {
+            "id": chat_store.new_message_id(),
+            "role": "user",
+            "parts": [chat_store.text_part(turn.message)],
+            "ts": now,
+        }
+        assistant_message: dict[str, Any] = {
+            "id": message_id,
+            "role": "assistant",
+            "parts": parts,
+            "mode": turn.modes.llm.value,
+            "ts": now,
+        }
+        if spawned:
+            assistant_message["spawned_run_id"] = spawned
+        self._save_chat(turn.run_id, [*turn.history, user_message, assistant_message])
+        if spawned and not self._chat_path(spawned).exists():
+            self._save_chat(spawned, [user_message, assistant_message])
+        return self.get_chat(turn.run_id)
+
+    def chat(self, run_id: str, message: str) -> dict[str, Any]:
+        turn = self._prepare_chat_turn(run_id, message)
+        if turn.modes.llm is LayerMode.LIVE and turn.agent is not None:
+            agent_state = turn.agent.invoke(
+                {"messages": turn.lc_messages}, config={"recursion_limit": 8}
+            )
             last_ai: AIMessage | None = None
             for msg in reversed(agent_state.get("messages") or []):
                 if isinstance(msg, AIMessage) and content_text(msg.content).strip():
                     last_ai = msg
                     break
-            reply = _complete_truncated_reply(model, system, lc_messages, last_ai)
+            reply = _complete_truncated_reply(
+                turn.model, turn.system, turn.lc_messages, last_ai
+            )
             if not reply:
                 reply = "(model returned an empty response)"
         else:
-            reply = self._fixture_chat_reply(message, ctx_payload)
+            reply = self._fixture_chat_reply(message, turn.ctx_payload)
 
-        now = _now()
-        spawned = spawned_run_ids[-1] if spawned_run_ids else None
-        assistant_entry: dict[str, Any] = {
-            "role": "assistant",
-            "content": reply,
-            "mode": modes.llm.value,
-            "ts": now,
-        }
-        if spawned:
-            assistant_entry["spawned_run_id"] = spawned
-        updated = [
-            *history,
-            {"role": "user", "content": message, "ts": now},
-            assistant_entry,
-        ]
-        chat_path = self._chat_path(run_id)
-        chat_path.parent.mkdir(parents=True, exist_ok=True)
-        chat_path.write_text(json.dumps(updated, indent=2, default=str), encoding="utf-8")
-        if spawned and not self._chat_path(spawned).exists():
-            handoff = [
-                {"role": "user", "content": message, "ts": now},
-                assistant_entry,
-            ]
-            sp_path = self._chat_path(spawned)
-            sp_path.parent.mkdir(parents=True, exist_ok=True)
-            sp_path.write_text(json.dumps(handoff, indent=2, default=str), encoding="utf-8")
+        spawned = turn.spawned_run_ids[-1] if turn.spawned_run_ids else None
+        message_id = chat_store.new_message_id()
+        updated = self._record_chat_turn(
+            turn,
+            message_id=message_id,
+            parts=[chat_store.text_part(reply)],
+            spawned=spawned,
+        )
         return {
             "run_id": run_id,
             "reply": reply,
-            "mode": modes.llm.value,
+            "mode": turn.modes.llm.value,
             "messages": updated,
             "spawned_run_id": spawned,
         }
+
+    def _stream_session(self, run_id: str) -> RunSession | None:
+        with self._lock:
+            return self._sessions.get(run_id)
+
+    async def _stream_continuation(
+        self, turn: ChatTurn, accumulator: StreamAccumulator
+    ):
+        """Finish a reply the provider truncated, emitting the tail as deltas."""
+        for _ in range(2):
+            if not _is_length_truncated(accumulator.last_message):
+                break
+            reply = accumulator.text()
+            cont_messages = [
+                SystemMessage(content=turn.system),
+                *turn.lc_messages,
+                AIMessage(content=reply),
+                HumanMessage(
+                    content=(
+                        "Your previous response was cut off at the token limit right after:\n"
+                        f"{reply[-240:]}\n"
+                        "Continue verbatim from immediately after that exact text without "
+                        "repeating earlier lines, and close any open markdown code fence at the end."
+                    )
+                ),
+            ]
+            merged: Any = None
+            async for chunk in turn.model.astream(cont_messages):
+                text = content_text(getattr(chunk, "content", ""))
+                if text:
+                    accumulator.add_text(text)
+                    yield ("text.delta", {"text": text})
+                merged = chunk if merged is None else merged + chunk
+            accumulator.last_message = merged
+
+    async def chat_stream(self, run_id: str, message: str):
+        """Yield ``(event, payload)`` frames for one chat turn."""
+        turn = self._prepare_chat_turn(run_id, message)
+        accumulator = StreamAccumulator(message_id=chat_store.new_message_id())
+        yield (
+            "message.start",
+            {
+                "message_id": accumulator.message_id,
+                "run_id": run_id,
+                "mode": turn.modes.llm.value,
+            },
+        )
+
+        failed = False
+        try:
+            if turn.modes.llm is LayerMode.LIVE and turn.agent is not None:
+                async for frame in stream_agent(
+                    turn.agent,
+                    turn.lc_messages,
+                    accumulator=accumulator,
+                    child_runs=turn.child_runs,
+                    resolve_session=self._stream_session,
+                ):
+                    yield frame
+                async for frame in self._stream_continuation(turn, accumulator):
+                    yield frame
+            else:
+                # Fixture mode has no model to stream from. Emit the whole
+                # summary once, clearly labelled, rather than faking typing.
+                reply = self._fixture_chat_reply(message, turn.ctx_payload)
+                accumulator.add_text(reply)
+                yield ("text.delta", {"text": reply})
+        except asyncio.CancelledError:
+            # Client went away. Persist only what actually arrived.
+            self._record_chat_turn(
+                turn,
+                message_id=accumulator.message_id,
+                parts=accumulator.final_parts(),
+                spawned=accumulator.spawned_run_id,
+            )
+            raise
+        except Exception as exc:  # noqa: BLE001 - reported to the client as a frame
+            failed = True
+            logger.warning("chat stream failed for %s", run_id, exc_info=True)
+            yield (
+                "error",
+                {"message": f"{type(exc).__name__}: {exc}", "retryable": False},
+            )
+
+        spawned = accumulator.spawned_run_id or (
+            turn.spawned_run_ids[-1] if turn.spawned_run_ids else None
+        )
+        parts = accumulator.final_parts()
+        try:
+            messages = self._record_chat_turn(
+                turn,
+                message_id=accumulator.message_id,
+                parts=parts,
+                spawned=spawned,
+            )
+        except Exception:  # noqa: BLE001 - a failed write must not lose the stream
+            logger.warning("failed to persist chat for %s", run_id, exc_info=True)
+            messages = []
+
+        yield (
+            "message.done",
+            {
+                "message_id": accumulator.message_id,
+                "parts": parts,
+                "mode": turn.modes.llm.value,
+                "usage": accumulator.usage,
+                "spawned_run_id": spawned,
+                "messages": messages,
+                "failed": failed,
+            },
+        )
 
     def new_run_id(self, prefix: str = "WT") -> str:
         stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")

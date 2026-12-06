@@ -36,6 +36,9 @@ class RunService:
     def chat(self, run_id: str, message: str) -> dict[str, Any]:
         return self.manager.chat(run_id, message)
 
+    def chat_stream(self, run_id: str, message: str):
+        return self.manager.chat_stream(run_id, message)
+
     def list_runs(
         self,
         *,

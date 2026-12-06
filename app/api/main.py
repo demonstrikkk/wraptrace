@@ -16,7 +16,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.api.manager import RunConflict, RunManager, RunNotFound
-from app.api.routes import catalog, patches, runs
+from app.api.routes import catalog, chat_stream, patches, runs
 from app.config.providers import ConfigError, resolve_modes
 from app.config.settings import PROJECT_ROOT, Settings, get_settings
 from app.models.errors import PolicyViolation
@@ -129,10 +129,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "per_run_tools_mode": True,
                 "orchestrator_selection": True,
                 "archived_event_stream": True,
+                "chat_streaming": True,
+                "chat_progress_bridge": True,
             },
         }
 
     app.include_router(runs.router)
+    app.include_router(chat_stream.router)
     app.include_router(patches.router)
     app.include_router(catalog.router)
 

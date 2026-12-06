@@ -1,0 +1,322 @@
+"""Streaming chat transport.
+
+The blocking ``RunManager.chat`` path returns a finished transcript. This module
+streams the same turn incrementally: model text as it is produced, tool
+lifecycle, and — while a long child run executes — the child run's *own*
+emitted events, so the interface can show the real investigation stages instead
+of an indeterminate spinner.
+
+Everything here is transport. Prompts, tools and the approval boundary stay in
+``RunManager``.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from dataclasses import dataclass, field
+from typing import Any, AsyncIterator, Callable
+
+from app.nodes.debate.parsing import content_text
+from app.chat import store as chat_store
+
+#: Child-run nodes that are meaningful to a human watching the investigation.
+#: Anything not listed here (evidence fragments, raw tool calls) is deliberately
+#: suppressed: the chat stream is a narrative, not a log tail.
+PROGRESS_NODES: dict[str, str] = {
+    "intake": "Intake validated",
+    "extract_incident": "Incident extracted",
+    "classify_incident": "Incident classified",
+    "route_incident": "Route selected",
+    "retrieve_history": "Historical evidence retrieved",
+    "reproduce_incident": "Incident reproduced",
+    "gpu_diagnostics": "GPU diagnostics complete",
+    "training_diagnostics": "Training diagnostics complete",
+    "source_inspection": "Source inspected",
+    "analyze_logs": "Logs analysed",
+    "debate_entry": "Specialist debate opened",
+    "aggregate_opinions": "Opinions aggregated",
+    "consensus_round": "Consensus round updated",
+    "run_experiment": "Experiment executed",
+    "recommend": "Repair recommended",
+    "patch_proposal": "Patch authored",
+    "approval_gate": "Awaiting human approval",
+    "apply_patch": "Patch applied to isolated copy",
+    "verify": "Verification finished",
+    "final_report": "Report written",
+}
+
+#: Terminal node names that end a child run's usefulness as a progress source.
+_TERMINAL_NODES = {"final_report", "approval_gate"}
+
+_MAX_PROGRESS_MESSAGE = 240
+
+
+@dataclass
+class StreamAccumulator:
+    """Builds the persisted message while events stream past."""
+
+    message_id: str
+    parts: list[dict[str, Any]] = field(default_factory=list)
+    tool_parts: dict[str, dict[str, Any]] = field(default_factory=dict)
+    spawned_run_id: str | None = None
+    usage: dict[str, Any] = field(default_factory=dict)
+    last_message: Any = None
+
+    def _open_text_part(self) -> dict[str, Any] | None:
+        if self.parts:
+            last = self.parts[-1]
+            if last.get("type") == chat_store.TEXT_PART:
+                return last
+        return None
+
+    def add_text(self, chunk: str) -> None:
+        if not chunk:
+            return
+        part = self._open_text_part()
+        if part is None:
+            part = chat_store.text_part("")
+            self.parts.append(part)
+        part["text"] = str(part.get("text", "")) + chunk
+
+    def text(self) -> str:
+        return chat_store.message_text({"parts": self.parts})
+
+    def start_tool(self, call_id: str, name: str, label: str | None = None) -> None:
+        part = chat_store.tool_part(
+            call_id=call_id,
+            name=name,
+            state="input-streaming",
+            label=label,
+        )
+        self.parts.append(part)
+        self.tool_parts[call_id] = part
+
+    def finish_tool(
+        self,
+        call_id: str,
+        *,
+        ok: bool,
+        summary: str | None = None,
+        output: Any = None,
+    ) -> None:
+        part = self.tool_parts.get(call_id)
+        if part is None:
+            part = chat_store.tool_part(call_id=call_id, name="unknown", state="error")
+            self.parts.append(part)
+            self.tool_parts[call_id] = part
+        part["state"] = "output-available" if ok else "error"
+        if summary is not None:
+            part["summary"] = summary
+        if output is not None:
+            part["output"] = output
+
+    def final_parts(self) -> list[dict[str, Any]]:
+        cleaned: list[dict[str, Any]] = []
+        for part in self.parts:
+            if part.get("type") == chat_store.TEXT_PART and not part.get("text"):
+                continue
+            cleaned.append(part)
+        return cleaned or [chat_store.text_part("")]
+
+
+class _PumpError:
+    def __init__(self, exc: BaseException) -> None:
+        self.exc = exc
+
+
+_PUMP_DONE = object()
+
+
+def _progress_message(event: dict[str, Any]) -> str:
+    raw = activity_text(event)
+    if len(raw) > _MAX_PROGRESS_MESSAGE:
+        return raw[: _MAX_PROGRESS_MESSAGE - 1] + "…"
+    return raw
+
+
+def activity_text(event: dict[str, Any]) -> str:
+    message = event.get("message")
+    return message if isinstance(message, str) and message.strip() else ""
+
+
+async def stream_agent(
+    agent: Any,
+    lc_messages: list[Any],
+    *,
+    accumulator: StreamAccumulator,
+    child_runs: list[str],
+    resolve_session: Callable[[str], Any | None],
+    poll_interval: float = 0.35,
+) -> AsyncIterator[tuple[str, dict[str, Any]]]:
+    """Yield ``(event, payload)`` pairs for one agent turn.
+
+    Child-run progress is polled from the *same* generator that consumes agent
+    events, so a child run never gets two competing pollers, and disconnecting
+    the client tears both down together.
+    """
+    queue: asyncio.Queue[Any] = asyncio.Queue(maxsize=1024)
+    cancel = asyncio.Event()
+
+    async def pump() -> None:
+        try:
+            async for event in agent.astream_events(
+                {"messages": lc_messages}, version="v2"
+            ):
+                if cancel.is_set():
+                    break
+                await queue.put(event)
+        except asyncio.CancelledError:
+            raise
+        except BaseException as exc:  # noqa: BLE001 - surfaced as an SSE error frame
+            await queue.put(_PumpError(exc))
+        finally:
+            await queue.put(_PUMP_DONE)
+
+    task = asyncio.create_task(pump())
+    progress_cursor: dict[str, int] = {}
+    seen_progress: set[str] = set()
+
+    def drain_progress() -> list[tuple[str, dict[str, Any]]]:
+        frames: list[tuple[str, dict[str, Any]]] = []
+        for child_id in list(child_runs):
+            session = resolve_session(child_id)
+            if session is None:
+                continue
+            context = getattr(session, "context", None)
+            emitted = list(getattr(context, "emitted_events", []) or [])
+            index = progress_cursor.get(child_id, 0)
+            for event in emitted[index:]:
+                node = str(event.get("node") or "")
+                label = PROGRESS_NODES.get(node)
+                if not label:
+                    continue
+                key = f"{child_id}:{event.get('seq')}:{node}"
+                if key in seen_progress:
+                    continue
+                seen_progress.add(key)
+                frames.append(
+                    (
+                        "tool.progress",
+                        {
+                            "child_run_id": child_id,
+                            "node": node,
+                            "label": label,
+                            "message": _progress_message(event),
+                            "ts": event.get("ts"),
+                        },
+                    )
+                )
+            progress_cursor[child_id] = len(emitted)
+        return frames
+
+    try:
+        yield ("message.start", {"message_id": accumulator.message_id})
+        while True:
+            try:
+                item = await asyncio.wait_for(queue.get(), timeout=poll_interval)
+            except asyncio.TimeoutError:
+                for frame in drain_progress():
+                    yield frame
+                continue
+
+            if item is _PUMP_DONE:
+                for frame in drain_progress():
+                    yield frame
+                break
+
+            if isinstance(item, _PumpError):
+                raise item.exc
+
+            for frame in drain_progress():
+                yield frame
+
+            kind = item.get("event")
+            data = item.get("data") or {}
+
+            if kind == "on_chat_model_stream":
+                chunk = data.get("chunk")
+                text = content_text(getattr(chunk, "content", ""))
+                if text:
+                    accumulator.add_text(text)
+                    yield ("text.delta", {"text": text})
+                usage = getattr(chunk, "usage_metadata", None)
+                if isinstance(usage, dict):
+                    accumulator.usage = usage
+
+            elif kind == "on_tool_start":
+                call_id = str(item.get("run_id") or item.get("name") or "")
+                name = str(item.get("name") or "tool")
+                accumulator.start_tool(call_id, name, label=_tool_label(name))
+                yield (
+                    "tool.start",
+                    {"call_id": call_id, "name": name, "label": _tool_label(name)},
+                )
+
+            elif kind == "on_tool_end":
+                call_id = str(item.get("run_id") or item.get("name") or "")
+                output = data.get("output")
+                summary, spawned = _tool_summary(output)
+                if spawned and accumulator.spawned_run_id is None:
+                    accumulator.spawned_run_id = spawned
+                accumulator.finish_tool(
+                    call_id, ok=True, summary=summary, output={"summary": summary}
+                )
+                yield (
+                    "tool.result",
+                    {
+                        "call_id": call_id,
+                        "ok": True,
+                        "summary": summary,
+                        "spawned_run_id": spawned,
+                    },
+                )
+
+            elif kind == "on_chat_model_end":
+                output = data.get("output")
+                accumulator.last_message = output
+                usage = getattr(output, "usage_metadata", None)
+                if isinstance(usage, dict):
+                    accumulator.usage = usage
+    finally:
+        cancel.set()
+        task.cancel()
+        try:
+            await task
+        except (asyncio.CancelledError, Exception):  # noqa: BLE001 - teardown only
+            pass
+
+
+def _tool_label(name: str) -> str:
+    if name == "run_live_diagnosis_and_optimization":
+        return "Live diagnosis and optimisation"
+    return name.replace("_", " ").strip().capitalize() or "Tool"
+
+
+def _tool_summary(output: Any) -> tuple[str, str | None]:
+    """Extract a short, non-sensitive summary plus the spawned run id."""
+    spawned: str | None = None
+    payload: Any = output
+    if isinstance(output, str):
+        import json as _json
+
+        try:
+            payload = _json.loads(output)
+        except ValueError:
+            payload = None
+    if isinstance(payload, dict):
+        candidate = payload.get("run_id")
+        if isinstance(candidate, str):
+            spawned = candidate
+        status = payload.get("status")
+        parts = [str(status)] if status else []
+        if payload.get("timed_out"):
+            parts.append("timed out")
+        if payload.get("approval_pending"):
+            parts.append("awaiting approval")
+        if spawned:
+            parts.insert(0, spawned)
+        return (" · ".join(parts) or "completed", spawned)
+    return ("completed", spawned)
+
+
+__all__ = ["StreamAccumulator", "PROGRESS_NODES", "stream_agent"]
