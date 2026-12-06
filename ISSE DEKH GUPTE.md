@@ -3,7 +3,7 @@
 Complete summary of all work implemented in this repository along with full **Backend** and **Frontend** setup, architecture, API reference, CUDA profiling (`nsys`/`ncu`), isolated patch verification, and usage instructions.
 
 ---
-
+#
 ## 1. What Was Built & Changed
 
 ### A. CUDA Compilation, Profiling & SQLite History Layer
