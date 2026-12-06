@@ -15,10 +15,12 @@ The checked diagram is [`graph.png`](graph.png), generated from
 flowchart TD
     START([START]) --> N01[N01 intake]
     N01 -->|valid| N02[N02 preprocess_logs]
-    N01 -->|invalid| N18[N18 final_report]
+    N01 -->|invalid| N19[N19 final_report]
     N02 --> N03[N03 extract_incident]
     N03 --> N04[N04 classify_incident]
-    N04 --> N05[N05 route_incident]
+    N04 --> N04b[N04b plan_gate]
+    N04b -->|plan approved| N05[N05 route_incident]
+    N04b -->|plan rejected| N19
     N05 -->|human review| N12b[N12b human_review]
     N05 -->|diagnostics| N06[N06 retrieve_history]
     N05 --> N07[N07 reproduce_incident]
@@ -32,7 +34,12 @@ flowchart TD
     N09 --> N11
     N10 --> N11
     N10b --> N11
-    N11 --> N12[N12 recommend]
+    N11 --> N11a[N11a delegate_specialists]
+    N11a --> N11b[N11b replan_check]
+    N11b -->|no replan| N12[N12 recommend]
+    N11b -->|replan reason| N11c[N11c replan]
+    N11c -->|revised plan| N12
+    N11c -->|rejected| N19
     N12 -->|PROPOSE_PATCH| N13[N13 patch_proposal]
     N12 -->|no patch| N19
     N13 -->|diff| N14[N14 apply_patch]
@@ -51,9 +58,17 @@ flowchart TD
 ```
 
 The sixth parallel diagnostic, `analyze_logs`, fans out with the other five and
-joins once into `investigation_debate`. Phase 2 also inserts the isolated apply,
-verification, approval, and promotion stages in that order; the log intelligence
-branch itself remains additive.
+joins once into `investigation_debate`. The adaptive pipeline inserts
+`plan_gate` after classification and `delegate_specialists` / `replan_check` /
+`replan` after the debate; the log intelligence branch itself remains additive.
+Phase 2 also inserts the isolated apply, verification, approval, and promotion
+stages in that order.
+
+> **2026-12-06 note.** A fixture-mode SIE extraction miss is now returned as a
+> `call_error` at the node boundary (`sie_extract_resilient`) instead of
+> crashing the run (commit `588ce62`); the strict `FixtureSIE` still raises, so
+> strictness tests are unchanged. The log branch now runs alongside the
+> `plan_gate` and post-debate `delegate`/`replan` stages.
 
 ### Node inventory
 
@@ -63,6 +78,7 @@ branch itself remains additive.
 | N02 | `preprocess_logs` | redact incident/log text | unchanged |
 | N03 | `extract_incident` | SIE entity extraction | unchanged |
 | N04 | `classify_incident` | SIE classification and routing request | unchanged |
+| N04b | `plan_gate` | rule-based plan, optional live-LLM strategy, complex-plan approval | **new (adaptive)** |
 | N05 | `route_incident` | deterministic branch selection | sixth branch added |
 | N06 | `retrieve_history` | historical incident retrieval | persistent index + legacy fallback |
 | N07 | `reproduce_incident` | reproduce current metrics | unchanged outputs, wider metric use |
@@ -71,15 +87,18 @@ branch itself remains additive.
 | N10 | `source_inspection` | repository/code evidence | prompt context extended |
 | N10b | `analyze_logs` | fetch, segment, group, classify, index-match logs | **new** |
 | N11 | `investigation_debate` | three specialists, critique/response, consensus, experiment, Toolforge | enrichment only |
+| N11a | `delegate_specialists` | bounded depth-1 sub-agents (one depth-2 specialist) | **new (adaptive)** |
+| N11b | `replan_check` | set a replan reason when the debate left the plan in doubt | **new (adaptive)** |
+| N11c | `replan` | revise the plan and re-gate added/changed complex steps | **new (adaptive)** |
 | N12 | `recommend` | repair decision and rationale | unchanged |
 | N12b | `human_review` | routed human hand-off | unchanged |
 | N13 | `patch_proposal` | existing-file patch authoring | durable `CANDIDATE_CREATED` lifecycle + repo snapshot |
 | N14 | `apply_patch` | isolated worktree application | strict check + one recount repair |
-| N15 | `verify` | four deterministic gates | warm-up and repeated trials |
+| N15 | `verify` | four deterministic gates | multi-seed, warm-up and repeated trials |
 | N16 | `approval_gate` | human approval after verification | candidate identity, verification summary, promotable flag |
 | N17 | `promote_patch` | revalidate and promote to the original repo | **new** backup, hash confirmation, rollback |
 | N18 | `retry_prepare` | bounded repair context | unchanged category logic |
-| N19 | `final_report` | JSON and Markdown report | log/history sections, lifecycle/promotion, verified-fix write-back |
+| N19 | `final_report` | JSON and Markdown report | log/history sections, lifecycle/promotion, memory write-back |
 
 ### Debate subgraph (N11)
 
@@ -425,6 +444,13 @@ Modified:
 | `README.md` | pipeline, trials, patch, layout and test descriptions |
 
 ## 12. Verification results
+
+> **2026-12-06 note.** The table below records the checks run when the log
+> extension landed, so its test counts, evidence count, and diagram size are
+> historical. The current totals are higher (the full suite is **312 passed, 1
+> skipped**; the demo produces **28 evidence items**; `graph.png` is
+> **2300×2280** and includes the adaptive nodes). See `README.md` for current
+> numbers.
 
 Commands run from the repository root with the project virtual environment:
 

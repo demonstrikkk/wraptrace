@@ -1,8 +1,22 @@
 # Execution Security Model and Audit
 
-**Status:** audit of commit `9500cd2`.
+**Status:** audit of commit `9500cd2`. **Partially mitigated 2026-12-06** — see
+the status banner below.
 **Scope:** every place WarpTrace starts a process, plus the trust boundaries that decide whether that is acceptable.
 **Purpose:** support the proposed milestone **WarpTrace 1.1 — Execution Security & Reliability** without starting a container platform prematurely.
+
+> **Status banner (2026-12-06).** `app/verification/subprocess_safety.py`
+> (`run_bounded`) now gives the **verifier** and the **CUDA runner's
+> training/compile subprocesses** (`app/tools/cuda_runner.py`, the `nvcc` build
+> and the compiled-binary run) an allowlisted environment (no
+> `*_KEY`/`*_TOKEN`/`*_SECRET` leakage), a byte-capped capture, a timeout, and a
+> process-tree kill (`taskkill /T` on Windows, `killpg` on POSIX). This mitigates
+> findings 3.1 and 3.3 **on those paths only**. It does **not** cover the
+> `nvidia-smi` compute-capability probe or the `vcvars` environment capture in
+> `cuda_runner.py`, nor `app/tools/gpu_tools.py`, `app/tools/nsight.py`,
+> `app/tools/patch_ops.py`, or `app/toolforge/sandbox.py`, which still call plain
+> `subprocess.run`. No OS resource limits (3.4) are implemented. Treat 3.1/3.3
+> as **mitigated on verifier + CUDA training/compile, open elsewhere**.
 
 > **Headline finding:** ToolForge is the *least* risky execution surface. The built-in tools that run training scripts and CUDA binaries are the real exposure: they run as the WarpTrace user, inherit the full environment (including provider credentials), execute in the original repository rather than an isolated copy, and have no memory, CPU, PID or disk limits. Documentation currently claims controls that are not implemented.
 
@@ -48,6 +62,10 @@ If WarpTrace will accept repositories from users you do not trust, the trust mod
 
 ### 3.1 Environment leakage (highest severity)
 
+> **2026-12-06:** mitigated on the verifier and CUDA training/compile paths via
+> `run_bounded`'s allowlisted env. Still open for the `cuda_runner` probes,
+> `gpu_tools.py`, `nsight.py`, `patch_ops.py`, and `toolforge/sandbox.py`.
+
 `run_training_benchmark` builds `env = os.environ.copy()`. `benchmark_config_override`, the verifier training run, CUDA compile/run and Nsight inherit the parent environment because no `env=` is passed. On Windows, `_vcvars_env()` explicitly returns `{**os.environ, **captured}`.
 
 Because WarpTrace holds `SIE_API_KEY` and `FRONTIER_API_KEY` in its process environment, **a repository script can read and exfiltrate those credentials**. It can also read any other secret in the host environment.
@@ -59,6 +77,10 @@ This is acceptable only if Level B (the repository) is trusted. It is not accept
 `run_training_benchmark` and `benchmark_config_override` use `cwd=deps.repo_root`, not an isolated copy. A benchmark script can modify the repository it is being benchmarked against, which undermines the "original repository is read-only during investigation" guarantee. Only the verifier runs in the isolated worktree (`artifact_root/worktrees/<run_id>`).
 
 ### 3.3 Timeouts do not reliably kill process trees
+
+> **2026-12-06:** mitigated on the verifier and CUDA training/compile paths via
+> `run_bounded` + `kill_process_tree`. Still open for the `cuda_runner` probes,
+> `gpu_tools.py`, `nsight.py`, `patch_ops.py`, and `toolforge/sandbox.py`.
 
 All call sites use `subprocess.run(..., timeout=...)`. On timeout, Python kills the direct child and waits. It does not create a process group (`start_new_session=True`) and does not use `taskkill /T` on Windows. A training script or CUDA binary that spawns workers can leave grandchildren running, holding GPU memory or file locks. The timeout is therefore a *parent-only* deadline.
 

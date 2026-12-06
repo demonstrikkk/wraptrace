@@ -7,8 +7,8 @@
     "train.py",
     "configs/train.yaml"
   ],
-  "base_sha": "181095f75a43ac2063fb7d87535fbbfe42bda587",
-  "target_sha": "036a56564254d74d5b114882b344b8a4bce362a6",
+  "base_sha": "a23450ff60abb24bc0c8419da808f4ea136e65f7",
+  "target_sha": "4e3e318b7a48c7d79818f55072fbf9c9aaf27a92",
   "training_command": "python train.py --config configs/train.yaml",
   "log_path": null,
   "log_dir": "fixtures/logs/WT-001"

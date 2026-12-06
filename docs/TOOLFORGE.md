@@ -1,6 +1,6 @@
 # ToolForge — Current Capability and Expansion Roadmap
 
-**Status:** implemented and tested at commit `9500cd2` ("succesfull build 1.0").
+**Status:** implemented and tested at commit `9500cd2` ("succesfull build 1.0"). Unchanged by the 2026-12-06 adaptive pipeline: the planner, delegation, memory, and replan stages do not alter Toolforge's expression grammar, sandbox, or registration contract.
 **Audience:** maintainers and reviewers who need to know what ToolForge does today, what its security model actually is, and what could be added without turning WarpTrace into an unrestricted code-execution agent.
 
 > **Short version:** ToolForge does not generate Python. It generates a small typed arithmetic expression, compiles it through a fixed template, statically scans the result, and runs it in a separate `python -I -S` process. It has no shell, no imports beyond `json`/`math`/`sys`, no filesystem API, no network API, and no package installation. That narrowness is the design, not a missing feature.

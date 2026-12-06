@@ -1,5 +1,11 @@
 # Live test — MSDeformAttn CUDA kernel
 
+> **2026-12-06 note.** `MSDEFORM-LIVE-001` predates the adaptive pipeline
+> (`plan_gate`, `delegate_specialists`, `replan_check`/`replan`). The recorded
+> run is still valid evidence for the SIE/LLM/tool boundaries, but it did not
+> traverse the planner or delegation stages. It cannot be rerun here without a
+> CUDA GPU, so it is kept as a historical probe, not a current-pipeline run.
+
 A complete, live run of the WarpTrace pipeline against a hand-written CUDA
 multi-scale deformable attention kernel that is both incorrect and slow.
 

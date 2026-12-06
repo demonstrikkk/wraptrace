@@ -6,7 +6,8 @@ edge was drawn, so the picture cannot quietly diverge from the code. The
 conformance test (``tests/test_diagram_conformance.py``) compares those sets
 with ``build_graph().get_graph()`` and ``build_debate_graph().get_graph()``.
 
-Node badges carry the N-numbers from ``docs/PLAN.md`` section 7.
+Node badges are diagram labels, not the plan's section numbers; the compiled
+graph and the conformance test are authoritative.
 
 Usage:
     python scripts/draw_graph.py [--out docs/graph.png]
@@ -23,7 +24,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 ROOT = Path(__file__).resolve().parents[1]
 
-W, H = 2300, 2020
+W, H = 2300, 2280
 S = 2  # supersample factor
 
 BG = "#f6f7f9"
@@ -52,6 +53,7 @@ KIND = {
     "verify": ("#e7f5ff", "#1c7ed6"),
     "report": ("#f1f3f5", "#495057"),
     "human": ("#ffefef", "#e03131"),
+    "plan": ("#e7f5ff", "#1971c2"),
 }
 
 # ---------------------------------------------------------------------------
@@ -64,7 +66,9 @@ MAIN_EDGES: set[tuple[str, str]] = {
     ("intake", "final_report"),
     ("preprocess_logs", "extract_incident"),
     ("extract_incident", "classify_incident"),
-    ("classify_incident", "route_incident"),
+    ("classify_incident", "plan_gate"),
+    ("plan_gate", "route_incident"),
+    ("plan_gate", "final_report"),
     ("route_incident", "retrieve_history"),
     ("route_incident", "reproduce_incident"),
     ("route_incident", "gpu_diagnostics"),
@@ -79,7 +83,12 @@ MAIN_EDGES: set[tuple[str, str]] = {
     ("source_inspection", "investigation_debate"),
     ("analyze_logs", "investigation_debate"),
     ("human_review", "final_report"),
-    ("investigation_debate", "recommend"),
+    ("investigation_debate", "delegate_specialists"),
+    ("delegate_specialists", "replan_check"),
+    ("replan_check", "recommend"),
+    ("replan_check", "replan"),
+    ("replan", "recommend"),
+    ("replan", "final_report"),
     ("recommend", "patch_proposal"),
     ("recommend", "final_report"),
     ("patch_proposal", "apply_patch"),
@@ -124,6 +133,7 @@ MAIN_NODE_KEYS = {
     "preprocess_logs",
     "extract_incident",
     "classify_incident",
+    "plan_gate",
     "route_incident",
     "retrieve_history",
     "reproduce_incident",
@@ -132,6 +142,9 @@ MAIN_NODE_KEYS = {
     "source_inspection",
     "analyze_logs",
     "investigation_debate",
+    "delegate_specialists",
+    "replan_check",
+    "replan",
     "recommend",
     "human_review",
     "patch_proposal",
@@ -462,7 +475,20 @@ def build_layout() -> None:
     )
     add_node(
         Node(
-            "route_incident", 540, 645, 200, 90, "route_incident", "scope + class", "route", "diamond", "N05"
+            "plan_gate",
+            540,
+            615,
+            300,
+            64,
+            "plan_gate",
+            "adaptive plan · human gate if complex",
+            "plan",
+            badge="N04b",
+        )
+    )
+    add_node(
+        Node(
+            "route_incident", 540, 715, 200, 90, "route_incident", "scope + class", "route", "diamond", "N05"
         )
     )
 
@@ -475,13 +501,13 @@ def build_layout() -> None:
         ("analyze_logs", 958, "N10b", "burst logs + groups"),
     ]
     for key, x, badge, line in diagnostics:
-        add_node(Node(key, x, 810, 148, 80, key, "", "diag", badge=badge, subtitle_lines=[line]))
+        add_node(Node(key, x, 880, 148, 80, key, "", "diag", badge=badge, subtitle_lines=[line]))
 
     add_node(
         Node(
             "investigation_debate",
             540,
-            960,
+            1030,
             340,
             86,
             "investigation_debate",
@@ -493,9 +519,35 @@ def build_layout() -> None:
     )
     add_node(
         Node(
+            "delegate_specialists",
+            540,
+            1150,
+            300,
+            64,
+            "delegate_specialists",
+            "bounded sub-agents for plan steps",
+            "debate",
+            badge="N11a",
+        )
+    )
+    add_node(
+        Node(
+            "replan_check",
+            540,
+            1250,
+            300,
+            64,
+            "replan_check",
+            "replan only when the reason is set",
+            "plan",
+            badge="N11b",
+        )
+    )
+    add_node(
+        Node(
             "recommend",
             540,
-            1095,
+            1360,
             300,
             64,
             "recommend",
@@ -508,7 +560,7 @@ def build_layout() -> None:
         Node(
             "patch_proposal",
             540,
-            1195,
+            1460,
             300,
             64,
             "patch_proposal",
@@ -521,7 +573,7 @@ def build_layout() -> None:
         Node(
             "apply_patch",
             540,
-            1310,
+            1575,
             300,
             64,
             "apply_patch",
@@ -534,11 +586,11 @@ def build_layout() -> None:
         Node(
             "verify",
             540,
-            1425,
+            1690,
             340,
             76,
             "verify",
-            "4 deterministic gates",
+            "build · correctness · quality · performance",
             "verify",
             badge="N15",
         )
@@ -547,7 +599,7 @@ def build_layout() -> None:
         Node(
             "approval_gate",
             540,
-            1540,
+            1805,
             210,
             90,
             "approval_gate",
@@ -561,7 +613,7 @@ def build_layout() -> None:
         Node(
             "promote_patch",
             540,
-            1655,
+            1920,
             300,
             64,
             "promote_patch",
@@ -574,7 +626,7 @@ def build_layout() -> None:
         Node(
             "retry_prepare",
             870,
-            1425,
+            1690,
             170,
             64,
             "retry_prepare",
@@ -587,7 +639,7 @@ def build_layout() -> None:
         Node(
             "final_report",
             540,
-            1770,
+            2035,
             300,
             70,
             "final_report",
@@ -596,8 +648,11 @@ def build_layout() -> None:
             badge="N19",
         )
     )
-    add_node(Node("end", 540, 1860, 0, 0, ""))
-    add_node(Node("human_review", 880, 645, 180, 70, "human_review", "needs human", "human", badge="N05b"))
+    add_node(Node("end", 540, 2125, 0, 0, ""))
+    add_node(Node("human_review", 880, 715, 180, 70, "human_review", "needs human", "human", badge="N05b"))
+    add_node(
+        Node("replan", 880, 1360, 180, 70, "replan", "revise plan · re-gate", "plan", badge="N11c")
+    )
 
     # --- debate subgraph ----------------------------------------------
     add_node(Node("d_start", 1690, 150, 0, 0, ""))
@@ -746,8 +801,25 @@ def main_routes() -> list[Route]:
         ),
         Route(
             "classify_incident",
+            "plan_gate",
+            [anchor("classify_incident", "bottom"), anchor("plan_gate", "top")],
+        ),
+        Route(
+            "plan_gate",
             "route_incident",
-            [anchor("classify_incident", "bottom"), anchor("route_incident", "top")],
+            [anchor("plan_gate", "bottom"), anchor("route_incident", "top")],
+            "plan approved",
+            (600, 666),
+            label_size=12,
+        ),
+        Route(
+            "plan_gate",
+            "final_report",
+            [anchor("plan_gate", "left"), (70, 615)],
+            "plan rejected",
+            (230, 601),
+            dashed=True,
+            arrow=False,
         ),
     ]
 
@@ -764,9 +836,9 @@ def main_routes() -> list[Route]:
             Route(
                 "route_incident",
                 key,
-                [anchor("route_incident", "bottom"), (540, 735), (x, 735), (x, 770)],
+                [anchor("route_incident", "bottom"), (540, 805), (x, 805), (x, 840)],
                 "fan-out · all six" if index == 0 else "",
-                (760, 721) if index == 0 else None,
+                (760, 791) if index == 0 else None,
             )
         )
 
@@ -783,33 +855,73 @@ def main_routes() -> list[Route]:
             Route(
                 key,
                 "investigation_debate",
-                [(x, 850), (x, 890), (entry, 890), (entry, 917)],
+                [(x, 920), (x, 960), (entry, 960), (entry, 987)],
                 "join" if index == 0 else "",
-                (760, 876) if index == 0 else None,
+                (760, 946) if index == 0 else None,
             )
         )
 
     routes += [
         Route(
             "investigation_debate",
+            "delegate_specialists",
+            [anchor("investigation_debate", "bottom"), anchor("delegate_specialists", "top")],
+            "bounded delegation",
+            (690, 1102),
+            label_size=12,
+        ),
+        Route(
+            "delegate_specialists",
+            "replan_check",
+            [anchor("delegate_specialists", "bottom"), anchor("replan_check", "top")],
+        ),
+        Route(
+            "replan_check",
             "recommend",
-            [anchor("investigation_debate", "bottom"), anchor("recommend", "top")],
-            "consensus plan",
-            (680, 1032),
+            [anchor("replan_check", "bottom"), anchor("recommend", "top")],
+            "no replan",
+            (612, 1310),
+            label_size=11,
+        ),
+        Route(
+            "replan_check",
+            "replan",
+            [anchor("replan_check", "right"), (740, 1250), (740, 1360), anchor("replan", "left")],
+            "replan reason",
+            (748, 1236),
+            label_size=11,
+        ),
+        Route(
+            "replan",
+            "recommend",
+            [anchor("replan", "left"), anchor("recommend", "right")],
+            "revised plan",
+            (748, 1346),
+            label_size=11,
+        ),
+        Route(
+            "replan",
+            "final_report",
+            [anchor("replan", "right"), (1000, 1360), (1000, 2035), anchor("final_report", "right")],
+            "report only",
+            (1008, 1346),
+            label_size=11,
+            dashed=True,
+            arrow=True,
         ),
         Route(
             "recommend",
             "patch_proposal",
             [anchor("recommend", "bottom"), anchor("patch_proposal", "top")],
             "PROPOSE_PATCH",
-            (690, 1144),
+            (690, 1409),
         ),
         Route(
             "recommend",
             "final_report",
-            [anchor("recommend", "left"), (70, 1095)],
+            [anchor("recommend", "left"), (70, 1360)],
             "NEEDS_HUMAN",
-            (225, 1081),
+            (225, 1346),
             dashed=True,
             arrow=False,
         ),
@@ -818,14 +930,14 @@ def main_routes() -> list[Route]:
             "apply_patch",
             [anchor("patch_proposal", "bottom"), anchor("apply_patch", "top")],
             "diff ready",
-            (612, 1268),
+            (612, 1533),
         ),
         Route(
             "patch_proposal",
             "final_report",
-            [anchor("patch_proposal", "left"), (70, 1195)],
+            [anchor("patch_proposal", "left"), (70, 1460)],
             "no diff",
-            (230, 1181),
+            (230, 1446),
             dashed=True,
             arrow=False,
         ),
@@ -834,14 +946,14 @@ def main_routes() -> list[Route]:
             "verify",
             [anchor("apply_patch", "bottom"), anchor("verify", "top")],
             "applied",
-            (612, 1378),
+            (612, 1643),
         ),
         Route(
             "apply_patch",
             "final_report",
-            [anchor("apply_patch", "left"), (70, 1310)],
+            [anchor("apply_patch", "left"), (70, 1575)],
             "apply failed",
-            (230, 1296),
+            (230, 1561),
             dashed=True,
             arrow=False,
         ),
@@ -850,7 +962,7 @@ def main_routes() -> list[Route]:
             "retry_prepare",
             [anchor("verify", "right"), anchor("retry_prepare", "left")],
             "gate failed",
-            (748, 1407),
+            (748, 1672),
             label_size=12,
         ),
         Route(
@@ -858,15 +970,15 @@ def main_routes() -> list[Route]:
             "approval_gate",
             [anchor("verify", "bottom"), anchor("approval_gate", "top")],
             "PASS / INCONCLUSIVE",
-            (618, 1486),
+            (618, 1751),
             label_size=11,
         ),
         Route(
             "verify",
             "final_report",
-            [anchor("verify", "left"), (70, 1425)],
+            [anchor("verify", "left"), (70, 1690)],
             "budget exhausted",
-            (215, 1411),
+            (215, 1676),
             dashed=True,
             arrow=False,
         ),
@@ -875,15 +987,15 @@ def main_routes() -> list[Route]:
             "promote_patch",
             [anchor("approval_gate", "bottom"), anchor("promote_patch", "top")],
             "approved + PASS",
-            (618, 1608),
+            (618, 1873),
             label_size=12,
         ),
         Route(
             "approval_gate",
             "final_report",
-            [anchor("approval_gate", "left"), (70, 1540)],
+            [anchor("approval_gate", "left"), (70, 1805)],
             "rejected / inconclusive",
-            (250, 1526),
+            (250, 1791),
             dashed=True,
             arrow=False,
         ),
@@ -892,15 +1004,15 @@ def main_routes() -> list[Route]:
             "final_report",
             [anchor("promote_patch", "bottom"), anchor("final_report", "top")],
             "promoted / failed",
-            (618, 1710),
+            (618, 1975),
             label_size=12,
         ),
         Route(
             "retry_prepare",
             "patch_proposal",
-            [anchor("retry_prepare", "top"), (870, 1195), anchor("patch_proposal", "right")],
+            [anchor("retry_prepare", "top"), (870, 1460), anchor("patch_proposal", "right")],
             "retry ≤ 2",
-            (806, 1177),
+            (806, 1442),
             label_size=12,
         ),
         Route(
@@ -908,19 +1020,19 @@ def main_routes() -> list[Route]:
             "human_review",
             [anchor("route_incident", "right"), anchor("human_review", "left")],
             "needs human",
-            (712, 629),
+            (712, 699),
             label_size=12,
         ),
         Route(
             "human_review",
             "final_report",
-            [anchor("human_review", "right"), (1010, 645), (1010, 1740), anchor("final_report", "right")],
+            [anchor("human_review", "right"), (1065, 715), (1065, 2035), anchor("final_report", "right")],
             "report only",
-            (1002, 706),
+            (1057, 776),
             label_size=12,
             label_anchor="rm",
         ),
-        Route("final_report", "end", [anchor("final_report", "bottom"), (540, 1853)]),
+        Route("final_report", "end", [anchor("final_report", "bottom"), (540, 2118)]),
     ]
     return routes
 
@@ -1063,17 +1175,11 @@ def debate_routes() -> list[Route]:
 # ---------------------------------------------------------------------------
 
 
-def draw_gate_chips(c: Canvas) -> None:
-    for name, x in (("build", 402), ("correctness", 494), ("quality", 586), ("performance", 678)):
-        c.rrect(x - 46, 1607, x + 46, 1633, 7, "#e7f5ff", "#1c7ed6", 1.2)
-        c.fit_text(x, 1620, name, "ui", 11, 86, "#1864ab")
-
-
 def draw_footer(c: Canvas) -> None:
-    c.d.line([sx(40), sy(1862), sx(2260), sy(1862)], fill=PANEL_BORDER, width=max(1, int(1.4 * S)))
+    c.d.line([sx(40), sy(2127), sx(2260), sy(2127)], fill=PANEL_BORDER, width=max(1, int(1.4 * S)))
     c.text(
         40,
-        1886,
+        2151,
         "Ports: SIEPort · LLMFactory · ToolRegistry — the mode is resolved once in "
         "app/config/providers.py; the graph above is identical in fixture and live mode.",
         font("ui", 14),
@@ -1082,10 +1188,10 @@ def draw_footer(c: Canvas) -> None:
     )
     c.text(
         40,
-        1912,
-        "N-numbers match docs/PLAN.md §7. N17 is the retry_router conditional plus the "
-        "retry_prepare node; toolforge builds a pure numeric expression, validates it, runs it "
-        "in a separate process and registers it for the requesting agent.",
+        2177,
+        "N-numbers are diagram labels; the authoritative topology is the compiled graph "
+        "and tests/test_diagram_conformance.py. Toolforge builds a pure numeric expression, "
+        "validates it, runs it in a separate process and registers it for the requesting agent.",
         font("ui", 13),
         MUTED,
         "lm",
@@ -1106,10 +1212,10 @@ def draw_footer(c: Canvas) -> None:
     for label, kind, _dashed in legend:
         if kind:
             fill, border = KIND[kind]
-            c.rrect(x, 1950, x + 20, 1970, 5, fill, border, 1.4)
+            c.rrect(x, 2215, x + 20, 2235, 5, fill, border, 1.4)
         else:
-            c.polyline([(x, 1960), (x + 20, 1960)], color=EARLY, width=2.2, dashed=True, arrow=False)
-        c.text(x + 28, 1960, label, font("ui", 13), TEXT, "lm")
+            c.polyline([(x, 2225), (x + 20, 2225)], color=EARLY, width=2.2, dashed=True, arrow=False)
+        c.text(x + 28, 2225, label, font("ui", 13), TEXT, "lm")
         x += 28 + c.d.textlength(label, font=font("ui", 13)) / S + 28
 
 
@@ -1134,9 +1240,9 @@ def render(out: Path) -> Path:
         24,
         90,
         1040,
-        1830,
+        2095,
         "Main graph — app/graph/builder.py",
-        "N01–N18, plus log intelligence and human-review branches",
+        "N01–N19, plus planning, delegation, log intelligence and human-review branches",
     )
     c.panel(
         1080,
@@ -1152,11 +1258,10 @@ def render(out: Path) -> Path:
 
     # The early exits share one dashed trunk; the per-edge stubs above mark the
     # topology and this trunk carries them into the report node.
-    c.polyline([(70, 235), (70, 1770)], dashed=True, arrow=False)
-    c.polyline([(70, 1770), anchor("final_report", "left")], dashed=True)
-    c.label(235, 1702, "any early exit → final_report", 12)
+    c.polyline([(70, 235), (70, 2035)], dashed=True, arrow=False)
+    c.polyline([(70, 2035), anchor("final_report", "left")], dashed=True)
+    c.label(235, 1967, "any early exit → final_report", 12)
 
-    draw_gate_chips(c)
     draw_footer(c)
 
     for node in NODES.values():

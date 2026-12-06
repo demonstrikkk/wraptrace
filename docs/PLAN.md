@@ -1,9 +1,14 @@
 # WarpTrace — Implementation Plan
 
-**Status:** implemented (2026-12-02). `README.md` describes the current system; this file remains the design plan of record.
-Where the implementation deliberately narrowed or changed a plan item, the current-state note is at that section.
+**Status:** implemented (2026-12-02); **extended 2026-12-06** with the adaptive
+pipeline (planner, bounded delegation, replan, memory, context builder,
+multi-seed verification, cancellation/budgets, subprocess safety). `README.md`
+describes the current system; this file remains the design plan of record.
+Where the implementation deliberately narrowed or changed a plan item, the
+current-state note is at that section. See
+`.kiro/specs/adaptive-intelligence/design.md` for the 2026-12-06 extension.
 **Sources:** `docs/reference/01-blueprint-single-orchestrator.md`, `docs/reference/02-blueprint-multi-orchestrator.md`
-**Date:** 2026-12-02 · **Deadline:** 2026-12-07
+**Date:** 2026-12-02 · **Extended:** 2026-12-06 · **Deadline:** 2026-12-07
 
 ---
 
@@ -77,6 +82,27 @@ Notes before we build:
 - Because the real key has been sitting in a plaintext file in a Downloads folder, **rotate it**
   before the demo, and keep the new one out of any committed file.
 - There is no git repository yet. Initializing one is step 0 of the build (see §15, Day 0).
+
+### 3.1 Post-2 Dec additions (2026-12-06)
+
+The implemented system is broader than this plan. These layers were added after
+the 2026-12-02 build and are described in `README.md` and
+`.kiro/specs/adaptive-intelligence/design.md`:
+
+| Addition | Location | Plan delta |
+|---|---|---|
+| Planner + `plan_gate` / `replan_check` / `replan` | `app/planner/`, `app/nodes/plan.py` | New pre-routing stage and post-debate replan branch. |
+| Bounded delegation | `app/nodes/delegate.py`, `app/orchestration/` | New post-debate stage spawning depth-1 sub-agents (one depth-2). |
+| Memory (SQLite + FTS5) | `app/memory/` | §13's store is realised as a local FTS5 corpus with recorded influence, not a vector DB. |
+| Repository index / change map | `app/repo/` | New; feeds the planner and context builder. |
+| Context builder | `app/context/` | New; token-budgeted prompt context. |
+| Hypothesis ledger / agent results | `app/evidence/` | New; extends the weighted ledger. |
+| Budgets + cancellation | `app/graph/guard.py`, `app/graph/cancellation.py` | New per-run caps and cooperative cancellation. |
+| Multi-seed verification | `app/verification/verifier.py` | `verification_seed_count` (default 3); `PASS` requires every seed. |
+| Subprocess safety | `app/verification/subprocess_safety.py` | Allowlisted env, bounded capture, process-tree kill on the verifier and CUDA training/compile paths. |
+
+The main graph now has **25 nodes** (the plan's N-numbering is diagram labels,
+not the authoritative topology) and the debate subgraph has **12**.
 
 ---
 
@@ -584,22 +610,25 @@ debate_entry
                         │
                   aggregate_opinions      ← dedupe, build shared evidence view
                         │
-                  consensus_round         ← Agent D: finds conflicts + evidence gaps
-                        │
-                  decide_next ────────────────┐
-                        │                     │
-        ┌───────────────┼───────────────┐     │
-        ▼               ▼               ▼     │
-  critique_round   select_experiment   done ─┴─► debate_exit
-        │               │
-        └───────┬───────┘
-                ▼
-          maybe_forge_tool ──► toolforge subgraph (see §9)
-                │
-          update_evidence
-                │
-          (loop back to consensus_round, bounded)
+             ┌──────────┴───────────┐
+             ▼                      ▼
+      increment_round          consensus_round   ← Agent D: conflicts + evidence gaps
+             │                      │
+   cross_agent_critique             ├──► run_experiment ──┐
+             │                      ├──► toolforge ───────┤
+   specialist_response              └──► debate_exit      │
+             │                          ▲                 │
+             └──► aggregate_opinions ───┘◄────────────────┘
+                  (bounded round loop)     (experiment/tool return to consensus)
 ```
+
+The compiled graph has exactly twelve nodes: `debate_entry`,
+`gpu_specialist`, `ml_specialist`, `code_specialist`, `aggregate_opinions`,
+`increment_round`, `cross_agent_critique`, `specialist_response`,
+`consensus_round`, `run_experiment`, `toolforge`, `debate_exit`. The older
+`decide_next` / `critique_round` / `select_experiment` / `maybe_forge_tool`
+names are gone; `decide_next` survives only as a routing function inside
+`consensus_round`. `tests/test_diagram_conformance.py` asserts this shape.
 
 ### 8.2 Round semantics
 

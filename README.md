@@ -6,6 +6,20 @@ with evidence-weighted consensus, proposes a minimal patch to existing files,
 applies it only to an isolated copy, verifies it with deterministic gates, and
 promotes it to the original repository only after human approval.
 
+Around that spine it is now an **adaptive agentic pipeline**:
+
+- a **planner** proposes a typed plan after classification, pauses complex plans
+  at a human gate, and **replans** when the debate leaves the plan in doubt;
+- a **bounded delegation** stage spawns depth-1 sub-agents (and at most one
+  depth-2 specialist) to work plan steps, with hard depth and count caps;
+- a **memory store** (local SQLite + FTS5) learns from verified runs and feeds
+  relevant prior incidents back into the plan prompt, with influence recorded;
+- a **repository index / change map** and a **context builder** give prompts a
+  budgeted view of the code instead of the whole tree;
+- a **hypothesis ledger** and an **agent tree** make the reasoning auditable;
+- per-run **budgets and cancellation** bound cost, and verification now runs
+  **multiple seeds** against an allowlisted, process-tree-killed subprocess.
+
 The system is built so that **the same pipeline runs in fixture mode and live
 mode**. Only the three outbound ports change: SIE, the frontier model, and the
 engineering tools. Nothing inside the graph knows which mode it is in.
@@ -17,13 +31,33 @@ The checked-in incident is a throughput regression: a commit raised
 from ~5,532 to ~2,575 samples/s.
 
 ```text
-fixture tools  → INCONCLUSIVE   (all gates pass, but the measurements are recorded)
+fixture tools  → INCONCLUSIVE   (all four gates pass, but the measured gates are recorded)
 live tools     → PASS           (the same gates pass on measurements this host took)
 ```
 
-The live-tools path runs the real training script on CPU, so it works without a
-GPU. GPU telemetry reports `unavailable` on such a host, and the debate proceeds
-without it rather than inventing a reading.
+Verified on 2026-12-06 with the rebuilt demo repository:
+
+| Path | status | verdict | Evidence | Gates |
+|---|---|---|---|---|
+| `--tools fixture` | `inconclusive` | `INCONCLUSIVE` | 28 | build `live`; correctness, quality, performance `fixture` |
+| `--tools live` | `completed` | `PASS` | 28 | all four `live` |
+
+Both runs report `QUALIFIED_CONSENSUS` and the same one-line patch
+(`num_workers: 0 → 4`). Multi-seed verification runs three seeds (7, 8, 9); the
+fixture path returns `INCONCLUSIVE` for all three because the measured gates
+consumed recorded evidence, and the live path returns `PASS` for all three. The
+live performance gate measured **8820.19** patched vs **2574.82** current
+samples/s (+242.6%, noise band 5.0%) and peak VRAM **2176 MB vs 2176 MB**.
+
+With the template's dummy keys, `--tools live` makes only the *tools* live; SIE
+and the frontier model stay on the fixture recordings, so the run mode is
+`mixed` — that is the run behind the table above. With real keys, the same
+command is fully live. Either way, the live-tools path runs the real training
+script on CPU, so it works without a GPU. GPU telemetry reports `unavailable` on
+such a host, and the debate proceeds without it rather than inventing a reading.
+
+For a fully live run (SIE + frontier + tools), see
+[Live providers](#live-providers-sie--deepseek).
 
 ## Quickstart
 
@@ -42,8 +76,22 @@ venv\Scripts\python.exe scripts\run_demo.py --no-approval
 ```
 
 Expected result: `status: inconclusive`, `verdict: INCONCLUSIVE`, consensus
-`QUALIFIED_CONSENSUS`, 26 evidence items, and four passing gates whose
+`QUALIFIED_CONSENSUS`, 28 evidence items, and four passing gates whose
 `source_mode` is `fixture` for the measured gates.
+
+> **`.env` is read, not ignored.** `run_demo.py` builds `Settings()` from `.env`
+> (and the process environment), and the credential selects the mode. With the
+> template's dummy keys the demo is free. **With real SIE/frontier keys in
+> `.env`, even the plain `run_demo.py` calls SIE and the frontier model live and
+> spends SIE credits** — the recorded fixture turns are used only when the
+> credential is a dummy. The 2026-12-06 table above was produced with dummy
+> provider keys, so no credits were spent. To force a guaranteed-free run
+> regardless of `.env`:
+
+```powershell
+$env:SIE_API_KEY='dummy'; $env:FRONTIER_API_KEY='dummy'; $env:WARPTRACE_TOOLS='fixture'
+venv\Scripts\python.exe scripts\run_demo.py --no-approval
+```
 
 Run the same graph with live engineering tools:
 
@@ -57,6 +105,15 @@ Expected result: `status: completed`, `verdict: PASS`, a performance gate of
 the target commit and clears the demo run's artifacts and lifecycle record
 before each run, so repeated demos start clean.
 
+> **Rebuilding the demo repo.** `fixtures/repo` is generated and git-ignored.
+> `ensure_demo_history` reuses an existing `.git` and never rewrites it, so if
+> `fixtures/repo_src` changes, delete `fixtures/repo` and rerun
+> `scripts/bootstrap_demo.py`. A stale built repo can make the recorded
+> baseline (step count, loss) disagree with the recordings and fail the
+> correctness/quality gates. `bootstrap_demo.py` also rewrites the incident's
+> `base_sha`/`target_sha`, so those two lines in the tracked incident file
+> change on every rebuild.
+
 To exercise the human gate and the reject path:
 
 ```powershell
@@ -66,6 +123,86 @@ venv\Scripts\python.exe scripts\run_demo.py --reject   # patch rejected, run end
 
 The CLI demo resumes with a scripted approver (`demo-operator`). For an actual
 operator decision, use the HTTP console below.
+
+## Live providers (SIE + DeepSeek)
+
+Every model boundary can run on the real Superlinked SIE account. One SIE key
+serves both the SIE endpoints and the OpenAI-compatible chat gateway, so the
+frontier model is DeepSeek running through SIE. Put placeholders — never a real
+key — in `.env`:
+
+```dotenv
+# SIE: classifier, extractor, embeddings, reranker (and the chat gateway).
+SIE_API_KEY=<your SIE key>
+SIE_BASE_URL=https://api.superlinked.com
+SIE_MODEL_CLASSIFIER=fastino/GLiNER2.5-Decide
+SIE_MODEL_EXTRACTOR=gliner2-large-v1        # resolves to fastino/gliner2-large-v1
+SIE_MODEL_EMBEDDING=Qwen/Qwen3-Embedding-4B
+SIE_MODEL_RERANKER=Qwen/Qwen3-Reranker-4B
+SIE_MODEL_REDACTOR=pii-redact               # configured, not wired (see below)
+
+# Frontier model: DeepSeek via SIE's OpenAI-compatible gateway.
+FRONTIER_API_KEY=<same SIE key>
+FRONTIER_PROVIDER=openai
+FRONTIER_BASE_URL=https://api.superlinked.com/v1
+FRONTIER_MODEL=deepseek-ai/DeepSeek-V4.1-Flash-1017
+# The gateway defaults to 1024 completion tokens and truncates structured JSON
+# turns; raise the cap for reasoning + output.
+FRONTIER_MAX_TOKENS=16384
+
+# Engineering tools: live (no fixture recordings for novel incidents).
+WARPTRACE_TOOLS=live
+```
+
+Why `FRONTIER_MAX_TOKENS` matters: on the 2026-12-02 run the gateway applied its
+1024-token default, truncating every structured JSON turn before the cap was
+set. With the cap raised, JSON turns and tool calls complete.
+
+Why the extractor stays the short name: the fixture corpus records
+`gliner2-large-v1`; `app/models/sie_live.py::resolve_model` maps that alias to
+the owner-qualified live id, so fixture keys stay stable and live calls resolve.
+
+Check the account and spend before a live run:
+
+```powershell
+# Health and settled balance/usage (Authorization: Bearer <SIE key>).
+Invoke-RestMethod -Uri https://api.superlinked.com/v1/health -Headers @{ Authorization = "Bearer $env:SIE_API_KEY" }
+Invoke-RestMethod -Uri https://api.superlinked.com/v1/usage  -Headers @{ Authorization = "Bearer $env:SIE_API_KEY" }
+```
+
+A fully live run uses the console/API (`POST /api/runs`), not `run_demo.py`,
+because `run_demo.py` replays the recorded demo incident. On a host with no GPU,
+the GPU and performance evidence is reported `unavailable`; the deterministic
+verifier then refuses a `PASS` rather than inventing throughput. That rejection
+is the system working, not a crash.
+
+## Where SIE is used
+
+Five SIE models do real work; the sixth configured id is not wired. All rows
+below are exercised through `app/models/sie_live.py::LiveSIE`, and the observed
+values come from the git-ignored `artifacts/` run reports and are summarised in
+[`docs/LIVE_PROVIDERS.md`](docs/LIVE_PROVIDERS.md).
+
+| Model | SIE call | Code path | Observed live result |
+|---|---|---|---|
+| `fastino/GLiNER2.5-Decide` | `SIE.extract` with `classification_request` (`INCIDENT_LABELS`) | `app/nodes/classify.py` → `app/nodes/common.py::sie_extract_resilient` | `THROUGHPUT_REGRESSION` at **0.95** (2026-12-06); **0.9107** (2026-12-02) |
+| `fastino/gliner2-large-v1` | `SIE.extract` with `extraction_request` / `group_extraction_request` | `app/nodes/extract.py`, `app/logs/extract.py` | `symptoms: bottleneck` (2026-12-06); 12 in-run / 16 preflight entities (2026-12-02) |
+| `Qwen/Qwen3-Embedding-4B` | `SIE.encode` | `app/nodes/history.py`, `app/logs/intelligence.py`, `app/nodes/logs.py`, `app/nodes/report.py` | 2560-dim vectors; embedding cosine for `HIST-001/002/003` was `0.82 / 0.54 / 0.42` in the 2026-12-06 live run `WT-20261206-170719-8c6d` |
+| `Qwen/Qwen3-Reranker-4B` | `SIE.score` (rerank) | `app/nodes/history.py::retrieve_history` | preflight rerank scores `0.3610 / 0.00686 / 0.00301` (2026-12-02) |
+| `deepseek-ai/DeepSeek-V4.1-Flash-1017` | OpenAI-compatible `POST /v1/chat/completions` | `LiveLLMFactory.for_role` — specialists, consensus, patch author, planner strategy, delegated sub-agents, chat | JSON turns and tool calls in live runs; a smoke turn returned `OK` in ~37 s |
+| `superlinked/pii-redact` | **not called** | `app/models/sie_live.py::redact` uses local regex | Redaction is local (`app/tools/redaction.py`); the SIE redactor contract was not verified, so it is stated as unwired rather than claimed |
+
+The classifier and extractor both use `SIE.extract` with a typed label set and
+instruction; the difference is the label catalogue and output schema in
+`app/sie_requests.py`. Retrieval embeds the incident and candidate incidents
+with `SIE.encode`, then reranks with `SIE.score`; it is exact cosine over the
+SQLite corpus, not an approximate-nearest-neighbour service.
+
+On 2026-12-02, five full live runs (73 chat calls, 285,387 input / 143,733
+output tokens, 25,841 credits) produced two `PASS` runs and exposed two real
+bugs (the token cap and evidence-citation normalisation), both fixed and
+regression-tested. See [`docs/LIVE_PROVIDERS.md`](docs/LIVE_PROVIDERS.md) for the
+run matrix and the model-boundary evidence.
 
 ## HTTP console
 
@@ -113,6 +250,18 @@ The backend also serves a minimal server-rendered console at
 | `GET` | `/api/history` | Historical runs plus the fixture incident corpus |
 | `GET` | `/api/history/incidents` | Historical incident corpus |
 | `GET` | `/api/history/runs` | Historical run summaries |
+| `GET` | `/api/settings` | Effective non-secret settings (model ids, budgets, flags) |
+| `PUT` | `/api/settings` | Update a bounded subset of settings |
+| `GET` | `/api/memory` | Memory entries (searchable) |
+| `POST` | `/api/memory` | Write a memory entry |
+| `GET` | `/api/memory/projects` | Known memory projects |
+| `POST` | `/api/memory/projects/select` | Scope memory reads to a project |
+| `GET` | `/api/memory/{id}` | One memory entry |
+| `PATCH` | `/api/memory/{id}` | Edit a memory entry |
+| `DELETE` | `/api/memory/{id}` | Delete a memory entry |
+| `GET` | `/api/runs/{id}/memory` | Memory the run read and wrote |
+| `POST` | `/api/runs/{id}/cancel` | Cooperative cancellation of an active run |
+| `POST` | `/api/runs/{id}/plan-approval` | Approve/edit/reject a paused plan |
 
 `/api/investigations` and `/api/investigations/{id}/...` are aliases for the
 run endpoints. Run execution is selected through `app/orchestration`; the
@@ -124,6 +273,13 @@ run only. It overrides `WARPTRACE_TOOLS` without mutating server-wide settings;
 omitting it uses the configured default. The effective layer is returned in the
 snapshot's `layer_modes` and `tools_mode` fields.
 
+A complex run pauses twice if both gates are enabled: once at `plan_gate`
+(`POST /api/runs/{id}/plan-approval`) and once at the patch approval gate
+(`POST /api/runs/{id}/approval`). `POST /api/runs/{id}/cancel` flips a
+cooperative cancellation flag the graph checks between nodes and that the
+bounded subprocess runner watches, so an in-flight training subprocess is killed
+with its process tree.
+
 `GET /api/runs/{id}/profiles` exposes recorded current/patched profiles and the
 deterministic comparison. It is read-only and returns `disabled` when
 `ENABLE_NSIGHT_PROFILING=false`. A missing, corrupt or unwritable profile database
@@ -133,10 +289,30 @@ Run sessions are in-process. A finished run's report is also written to
 `artifacts/<run_id>/report.json` and `artifacts/<run_id>/report.md`; an
 interrupted run cannot be resumed after a process restart.
 
+### Workspace views
+
+The React console (`frontend/`) is a real workspace, not just a status page:
+
+- **PlanView** — the proposed plan, its `simple`/`complex` class, and the
+  approve/edit/reject controls for a paused `plan_gate`.
+- **AgentTreeView** — the delegation tree (depth-1 sub-agents, one depth-2
+  specialist) with each agent's status and findings.
+- **EvidenceView** — the weighted ledger with `LIVE`/`FIXTURE` badges and
+  artifact links.
+- **MemoryRunPanel** — memory read by this run and memory it wrote.
+- **ContextInspector** — the budgeted repository/memory context that reached the
+  planner prompt.
+- **CancelRunButton** — cooperative cancellation.
+- **RunSettingsForm** — bounded settings edits via `GET/PUT /api/settings`.
+- **DataModeBanner** — a persistent banner whenever any layer is not live.
+
 ## How a run works
 
 ```text
-intake → preprocess/redact → SIE extract → SIE classify → route
+intake → preprocess/redact → SIE extract → SIE classify
+      → plan_gate            (rule-based plan; live LLM may propose a strategy;
+                              complex plans pause for human approval)
+      → route
       → history, reproduction, GPU, training, source, log diagnostics (fan-out)
       → debate subgraph
             round 1: three specialists with their own read-only tools
@@ -146,9 +322,12 @@ intake → preprocess/redact → SIE extract → SIE classify → route
             optional: one discriminating experiment (config override)
             optional: Toolforge builds, sandboxes, registers, and runs one
                       whitelisted numeric tool when a calculation is missing
+      → delegate_specialists (bounded depth-1 sub-agents, one depth-2 specialist)
+      → replan_check         (replan only when the debate left the plan in doubt)
+            └─ replan → re-gate added/changed steps of a complex plan
       → recommend → patch author → strict apply to an isolated copy
-      → four verification gates → human approval → promotion to the original repo
-      → report
+      → four verification gates over multiple seeds → human approval
+      → promotion to the original repo → report
 ```
 
 The log diagnostic fetches the current run's log directory, segments bursts,
@@ -159,7 +338,21 @@ the original five diagnostics and the debate structure are unchanged. See
 [`docs/LOG_INTELLIGENCE.md`](docs/LOG_INTELLIGENCE.md) for the contracts.
 
 The main graph is in `app/graph/builder.py`; the debate subgraph is in
-`app/nodes/debate/graph.py`.
+`app/nodes/debate/graph.py`. The compiled main graph has **25 nodes**; the debate
+subgraph has **12**.
+
+### Adaptive layers
+
+| Layer | Code | What it does |
+|---|---|---|
+| Planner | `app/planner/`, `app/nodes/plan.py` (`plan_gate`, `replan_check`, `replan`) | Builds a typed plan from the incident and change map; a live LLM may propose extra steps (clamped, and never in fixture mode); classifies `simple`/`complex`; pauses complex plans for approval when `PLAN_APPROVAL_REQUIRED` is on (the default). |
+| Delegation | `app/nodes/delegate.py`, `app/orchestration/` | Spawns depth-1 sub-agents for plan steps and at most one depth-2 specialist, bounded by `budget_sub_agents` and the delegation depth cap. |
+| Memory | `app/memory/` | Local SQLite + FTS5 store of verified fixes; retrieved entries reach the plan prompt and their influence is recorded per run. Not a vector store. |
+| Repository index / change map | `app/repo/` | Indexes the repository and builds the change map the planner uses to scope steps. |
+| Context builder | `app/context/` | Assembles a token-budgeted (`context_token_limit`, default 2000) repository + memory block for prompts. |
+| Hypothesis ledger | `app/evidence/hypothesis_ledger.py`, `app/evidence/agent_result.py` | Tracks hypotheses, support, and resolution across the debate and delegation. |
+| Budgets & cancellation | `app/graph/guard.py`, `app/graph/cancellation.py` | Per-run caps on LLM calls, tokens, tool calls, elapsed time, and sub-agents; cooperative cancellation that also kills subprocess trees. |
+| Multi-seed verification | `app/verification/verifier.py` (`verification_seed_count`, default 3) | Runs the gates over several seeds and reports per-seed verdicts; a `PASS` requires all seeds to pass. |
 
 ### The diagram is checked, not drawn by hand
 
@@ -174,11 +367,15 @@ venv\Scripts\python.exe -m pytest tests/test_diagram_conformance.py -q
 venv\Scripts\python.exe scripts\draw_graph.py
 ```
 
-The end-to-end test also asserts that the demo incident actually executes the
-happy-path nodes, and `tests/test_branches.py` drives the branches the demo does
-not take (`human_review`, `retry_prepare`, `toolforge`, and `decide_next`).
-Toolforge is a real seven-stage subgraph: proposal, validation, source
-generation, sandbox execution, registration, execution, and evidence.
+The end-to-end parity test asserts that the demo incident actually executes the
+happy-path nodes — including `plan_gate` and `delegate_specialists` — in both
+fixture and live-tool modes. `replan_check` is a pass-through node in the
+compiled graph that emits no event, so it is asserted by diagram conformance
+rather than by the runtime event stream. `tests/test_branches.py` drives the
+branches the demo does not take (`human_review`, `retry_prepare`, and the
+`decide_next` routing to experiment / toolforge / patch). Toolforge is a real
+seven-stage subgraph: proposal, validation, source generation, sandbox
+execution, registration, execution, and evidence.
 
 ### Evidence weighting
 
@@ -215,13 +412,21 @@ declared. Peak VRAM is compared against the baseline when the workload reports
 it. Fixture mode replays one recorded metric set the same number of times and is
 still blocked from producing `PASS`.
 
+Verification runs over `verification_seed_count` seeds (default 3). Each seed
+produces its own gate verdicts and the report records them in `seed_verdicts`;
+the overall verdict is the worst seed. A `PASS` therefore requires every seed to
+pass, which removes a lucky single-seed run as a false success.
+
 The verdict matrix is deterministic:
 
 - any failed mandatory gate → `REJECT`;
 - all mandatory gates pass but any consumed fixture evidence → `INCONCLUSIVE`;
 - all mandatory gates pass on live evidence → `PASS`.
 
-The verifier is the only component allowed to return `PASS`.
+The verifier is the only component allowed to return `PASS`. Subprocesses it
+starts go through `app/verification/subprocess_safety.py::run_bounded`: an
+allowlisted environment (no credentials), a timeout, a byte-capped capture, and
+a process-tree kill on timeout or cancellation.
 
 ### CUDA and Nsight profiling
 
@@ -464,9 +669,29 @@ These checks run before a filesystem read, a subprocess, or `git apply`:
   path policy, and a hard failure when a configured server is unreachable.
 - **Budgets** — repair attempts, tool steps, debate rounds, specialist calls,
   experiments, MCP calls, generated-tool calls, and forged tools are bounded.
+- **Delegation** — sub-agents are capped in depth (depth-1, plus at most one
+  depth-2 specialist) and in count (`budget_sub_agents`, default 20); a
+  delegated agent inherits the parent's policy and cannot widen it.
+- **Per-run budgets** — `budget_llm_calls`, `budget_estimated_tokens`,
+  `budget_tool_calls`, `budget_elapsed_s`, and `budget_sub_agents` bound cost;
+  a run stops with preserved dissent rather than overspending.
+- **Cancellation** — `POST /api/runs/{id}/cancel` sets a cooperative flag the
+  graph checks between nodes; the bounded subprocess runner also kills the
+  training process tree when the flag flips.
+- **Subprocess safety** — the verifier and the CUDA runner's training/compile
+  runs start processes through `run_bounded` with an allowlisted environment (no
+  `*_KEY`/`*_TOKEN`/`*_SECRET` leakage), a timeout, a byte-capped capture, and a
+  process-tree kill. The `cuda_runner` probes, `gpu_tools.py`, `nsight.py`,
+  `patch_ops.py`, and `toolforge/sandbox.py` still use plain `subprocess.run`;
+  see [`docs/EXECUTION_SECURITY.md`](docs/EXECUTION_SECURITY.md).
+- **Memory scoping** — memory reads are scoped to a selected project, and a run
+  records exactly which memory ids it read and wrote.
+- **Multi-seed verification** — a `PASS` requires every verification seed to
+  pass, not one lucky seed.
 
 The unsafe-action tests live in `tests/test_policy.py` and
-`tests/test_redaction.py`.
+`tests/test_redaction.py`; subprocess and multi-seed safety are covered by
+`tests/test_m1_verification_safety.py`.
 
 ## Tests and checks
 
@@ -487,7 +712,12 @@ server, manifest/metrics/event-log artifacts, and an end-to-end parity test that
 runs the same incident with fixture tools and live tools and asserts that only
 provenance and the verdict differ.
 
-The `slow` marker covers the two end-to-end runs. Everything else is fast.
+Newer coverage added with the adaptive pipeline: `test_m1_verification_safety.py`
+(multi-seed verdicts and bounded subprocess behaviour), `test_m2_memory.py`
+(memory store, project scoping, and influence recording), `test_upstream_compat.py`
+(pinned upstream API compatibility), and `test_chat_stream_transport.py`
+(streaming chat transport). The `slow` marker covers the end-to-end runs.
+Everything else is fast.
 
 ## Layout
 
@@ -495,16 +725,22 @@ The `slow` marker covers the two end-to-end runs. Everything else is fast.
 app/
   api/            FastAPI surface, run manager, server-rendered console
   config/         settings and the single mode-resolution function
-  evidence/       artifact store and weighted evidence ledger
-  graph/          state schema, runtime context, main graph builder
+  context/        token-budgeted repository/memory context builder
+  evidence/       artifact store, weighted ledger, hypothesis ledger, agent results
+  graph/          state schema, runtime context, main graph builder, budgets, cancellation
   logs/           bounded log fetch, bursts, templates, historical index
   mcp/            real stdio client and read-only repository server
+  memory/         local SQLite + FTS5 memory store
   models/         ports, schemas, live and fixture SIE/LLM implementations
-  nodes/          intake through report, log intelligence, debate subgraph
+  nodes/          intake through report, planner/delegation, log intelligence, debate
+  orchestration/  registered workflows and nested orchestrators
+  planner/        typed plan model, heuristic builder, strategy proposal, revisions
   reporting/      evidence-linked Markdown report renderer
+  repo/           repository index and change map
   toolforge/      expression schema, compiler, sandbox, and build subgraph
   tools/          policy, registry, git/GPU/training tools
-  verification/   deterministic gates, failure categories, verdict matrix
+  verification/   deterministic gates, failure categories, verdict matrix,
+                  subprocess_safety.py (allowlisted env, process-tree kill)
   observability.py  manifest, labelled metrics, JSONL event log
 fixtures/
   repo_src/       the two-commit demo repository's tracked sources
@@ -541,9 +777,21 @@ docs/
   metric scoring; it is not an approximate-nearest-neighbour service.
 - **Fixture log extraction falls back locally.** SIE extraction is attempted
   first; a fixture miss produces a deterministic local classification stamped
-  `local`, never a fabricated model response.
-- **No live fixture capture.** Fixtures are curated and measured, not recorded
-  from a live SIE/frontier account.
+  `local`, never a fabricated model response. At the node boundary a fixture
+  miss is returned as a `call_error` rather than crashing the run (the strict
+  `FixtureSIE` still raises, and strictness tests are unchanged).
+- **Fixtures stay curated.** Live runs are not captured back into fixtures.
+  Fixtures are curated and measured; capturing them from a live account remains
+  a documented next step, not a hidden behaviour.
+- **The plan strategy is live-LLM-only.** A live LLM may add clamped steps to
+  the rule-based plan; fixture runs stay deterministic and never call the
+  strategy model. Plan and replan edits are validated, not trusted.
+- **Memory is local FTS5, not a vector store.** It is a small SQLite corpus for
+  the demo, not a semantic retrieval service, and it is not shared across hosts.
+- **The performance gate needs a runnable training command.** Without a real
+  throughput/training command (for example a GPU-less host with no benchmark
+  path), the performance gate reports `unavailable` and the deterministic
+  verifier returns `REJECT` rather than a false `PASS`.
 - **In-process run manager.** Completed runs persist as artifacts; active runs
   do not survive a restart.
 - **CPU-only live tools.** `nvidia-smi` is optional; when absent, GPU evidence is
