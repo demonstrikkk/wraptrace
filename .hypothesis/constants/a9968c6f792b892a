@@ -1,0 +1,4 @@
+# file: C:\coding\wraptrace\app\nodes\debate\graph.py
+# hypothesis_version: 6.145.1
+
+['aggregate_opinions', 'build_debate_graph', 'code_specialist', 'consensus_round', 'cross_agent_critique', 'debate_entry', 'debate_exit', 'debate_exit_reason', 'gpu_specialist', 'increment_round', 'ml_specialist', 'run_experiment', 'specialist_response', 'toolforge', 'warptrace-debate']

@@ -1,0 +1,4 @@
+# file: C:\coding\wraptrace\app\tools\policy.py
+# hypothesis_version: 6.145.1
+
+['+', '-', '..', '.c', '.cc', '.cfg', '.cpp', '.csv', '.cu', '.cuh', '.h', '.hpp', '.ini', '.json', '.jsonl', '.md', '.py', '.sh', '.toml', '.txt', '.yaml', '.yml', '/', '/dev/null', '=', '\\', '^deleted file mode', '^new file mode', '^rename (?:from|to) ', 'empty patch', 'empty path', 'patch deletes a file', 'patch renames a file']

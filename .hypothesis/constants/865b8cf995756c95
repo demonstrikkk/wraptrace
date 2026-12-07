@@ -1,0 +1,4 @@
+# file: C:\coding\wraptrace\app\repo\cache.py
+# hypothesis_version: 6.145.1
+
+['INDEX_CACHE', 'RepoIndexCache', 'content_hash', 'stat_signature']

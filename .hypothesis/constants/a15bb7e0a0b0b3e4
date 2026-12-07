@@ -1,0 +1,4 @@
+# file: C:\coding\wraptrace\app\orchestration\adapters.py
+# hypothesis_version: 6.145.1
+
+['NestedOrchestrator', 'Toolforge', 'approval', 'consensus', 'debate', 'evidence', 'experiments', 'generated-tools', 'investigation', 'nested-debate', 'nested-toolforge', 'persistence', 'sandbox', 'specialist-debate', 'streaming', 'subgraph', 'toolforge', 'workflow']

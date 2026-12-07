@@ -1,0 +1,4 @@
+# file: C:\coding\wraptrace\app\nodes\approval.py
+# hypothesis_version: 6.145.1
+
+['APPROVED', 'Approve', 'INCONCLUSIVE', 'NO_PATCH', 'PASS', 'POST', 'REJECTED', 'Reject', 'after_approval', 'approval', 'approval_gate', 'approval_mode', 'approval_request', 'approval_status', 'approve', 'approved', 'approver', 'auto_approved', 'automatic', 'blocked_by_fixture', 'candidate_id', 'candidate_patch', 'candidate_sha256', 'comment', 'comparison', 'consensus', 'consensus_status', 'current_node', 'decision', 'diff', 'endpoint', 'error', 'errors', 'final_report', 'gates', 'human', 'id', 'label', 'malformed decision', 'method', 'node', 'patch_rationale', 'patch_ref', 'pending', 'profile_comparison', 'promotable', 'promote_patch', 'rationale', 'reason', 'reject', 'rejected', 'request', 'run_id', 'state', 'status', 'system:auto', 'unknown', 'verification', 'verification_result', 'verification_status', 'worktree', 'worktree_id']

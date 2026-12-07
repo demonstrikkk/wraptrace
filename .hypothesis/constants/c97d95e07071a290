@@ -1,0 +1,4 @@
+# file: C:\coding\wraptrace\app\logs\segment.py
+# hypothesis_version: 6.145.1
+
+[0.0, 5.0, 200, 400, 1970, 2000, '%H:%M:%S', '%b %d %H:%M:%S', '+00:00', ',', '.', 'CRITICAL', 'DEBUG', 'ERROR', 'FATAL', 'INFO', 'NOTICE', 'TRACE', 'WARN', 'WARNING', 'Z', '^[A-Z][a-z]{2}\\s', '^\\d{10}(?:\\.\\d+)?$', 'burst_count', 'files', 'format_timestamp', 'level', 'line_count', 'max_bursts', 'max_gap_s', 'max_lines', 'parse_line', 'parse_timestamp', 'seconds', 'segment_bursts', 'truncated', 'ts']

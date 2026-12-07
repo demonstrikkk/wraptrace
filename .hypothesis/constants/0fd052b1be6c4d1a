@@ -1,0 +1,4 @@
+# file: C:\coding\wraptrace\app\api\main.py
+# hypothesis_version: 6.145.1
+
+[400, 403, 404, 409, 422, 500, 503, '*', '/', '/api/health', '/assets', '/chat', '/chat/{subpath:path}', '/console', '/history', '/investigations', '/memory', '/overview', '/patches', '/tools', '/verification', '0.2.0', 'DELETE', 'GET', 'OPTIONS', 'PATCH', 'POST', 'PUT', 'WarpTrace', 'app', 'approval_required', 'assets', 'chat_progress_bridge', 'chat_streaming', 'console.html', 'create_app', 'detail', 'dist', 'evidence', 'features', 'fixture_root', 'frontend', 'frontend-assets', 'history', 'incidents', 'index.html', 'memory_store', 'modes', 'ok', 'orchestrators', 'patches', 'per_run_tools_mode', 'profile_comparison', 'profiling', 'reason', 'repository_root', 'run not found', 'tools', 'utf-8', 'verifications', 'version']

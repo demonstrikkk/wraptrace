@@ -1,0 +1,4 @@
+# file: C:\coding\wraptrace\app\memory\store.py
+# hypothesis_version: 6.145.1
+
+[5.0, ' AND ', ' OR ', '"', '""', '1 = 1', 'MemoryStore', 'SCHEMA_VERSION', '\\w+', 'category', 'conditions', 'content', 'created_at', "e.category = 'user'", 'e.category = ?', 'e.project_id = ?', 'fts_query', 'id', 'invalid', 'last_used_at', 'memory_fts MATCH ?', 'msg', 'open_or_none', 'origin', 'project_id', 'provenance', 'score', 'secret', 'updated_at', 'user', 'value', 'verification_status', '{}']

@@ -1,0 +1,4 @@
+# file: C:\coding\wraptrace\app\logs\intelligence.py
+# hypothesis_version: 6.145.1
+
+[0.0, 0.15, 0.2, 0.25, 0.4, 1.0, 2.0, 'candidates', 'components', 'containment', 'current_metrics', 'debate_entry', 'error', 'errors', 'extraction', 'final_loss', 'fix', 'fix_verified', 'historical-log-index', 'historical_matches', 'history', 'history.structural', 'incident_id', 'incidents.json', 'log_group_matches', 'log_groups', 'loss', 'matches', 'method', 'metric', 'metric_comparison', 'metric_similarity', 'metrics', 'node', 'peak_vram_mb', 'rank_components', 'reproduction_result', 'rerank', 'rerank_score', 'samples_per_second', 'score', 'semantic', 'shared_templates', 'similarity', 'structural', 'structural_overlap', 'template_hash', 'title', 'val_accuracy', 'verified_fixes', 'weights']

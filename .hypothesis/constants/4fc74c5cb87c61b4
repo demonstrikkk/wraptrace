@@ -1,0 +1,4 @@
+# file: C:\coding\wraptrace\app\toolforge\builder.py
+# hypothesis_version: 6.145.1
+
+[200, 20000, '*', '+', ',', '-', '.', ':', 'GeneratedTool', 'ValueError', '__', '__builtins__', '__import__', '__name__', '_fail', '_num', 'add', 'breakpoint', 'compile', 'compile_tool', 'compute', 'const', 'div', 'eval', 'exec', 'expression_digest', 'float', 'getattr', 'globals', 'input', 'isinstance', 'json', 'json.dumps', 'json.loads', 'left', 'len', 'locals', 'main', 'math', 'math.isfinite', 'mul', 'op', 'open', 'properties', 'right', 'setattr', 'sub', 'sys', 'sys.stdin', 'sys.stdin.read', 'sys.stdout', 'sys.stdout.write', 'unset', 'utf-8', 'value', 'values.get', 'vars']

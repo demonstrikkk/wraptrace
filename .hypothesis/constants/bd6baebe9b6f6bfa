@@ -1,0 +1,4 @@
+# file: C:\coding\wraptrace\app\models\llm_fixture.py
+# hypothesis_version: 6.145.1
+
+['*.json', 'FixtureChatModel', 'FixtureLLMFactory', 'args', 'content', 'fixture', 'id', 'llm.for_role', 'model', 'name', 'role', 'tool_call', 'tool_calls', 'turn', 'turns', 'type', 'unknown', 'utf-8', 'warptrace-fixture']

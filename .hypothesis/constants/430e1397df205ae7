@@ -1,0 +1,4 @@
+# file: C:\coding\wraptrace\app\graph\builder.py
+# hypothesis_version: 6.145.1
+
+['DIAGNOSTIC_NODES', 'PROPOSE_PATCH', 'analyze_logs', 'applied_patch_ref', 'apply_patch', 'approval_gate', 'build_graph', 'candidate_patch', 'classify_incident', 'delegate_specialists', 'diff', 'extract_incident', 'final_report', 'gpu_diagnostics', 'human_review', 'input_validation', 'intake', 'investigation_debate', 'ok', 'patch_proposal', 'plan_gate', 'preprocess_logs', 'promote_patch', 'recommend', 'repair_decision', 'replan', 'replan_check', 'reproduce_incident', 'retrieve_history', 'retry_prepare', 'route_incident', 'source_inspection', 'training_diagnostics', 'verify', 'warptrace']

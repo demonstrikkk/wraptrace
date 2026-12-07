@@ -1,0 +1,4 @@
+# file: C:\coding\wraptrace\app\planner\strategy.py
+# hypothesis_version: 6.145.1
+
+[6000, 'ProposedStep', 'STRATEGY_ROLE', 'StrategyProposal', '[^a-z0-9_]+', '_', 'for_role', 'planner', 'propose_strategy', 'report']

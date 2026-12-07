@@ -1,0 +1,4 @@
+# file: C:\coding\wraptrace\app\nodes\extract.py
+# hypothesis_version: 6.145.1
+
+[2000, '; ', 'SIE extraction: ', 'assertion', 'component', 'components', 'config_key', 'config_keys', 'current_node', 'entities', 'error', 'expected_value', 'expected_values', 'extract_incident', 'extracted_fields', 'extraction', 'incident_text', 'label', 'metric', 'metrics', 'model', 'no entities found', 'observed_value', 'observed_values', 'raw_entities', 'sanitized_log_ref', 'score', 'sie.extraction', 'specialist', 'symptom', 'symptoms', 'text', 'timeframe', 'timeframes']

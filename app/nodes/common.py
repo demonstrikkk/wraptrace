@@ -288,7 +288,13 @@ def tool_evidence_key(tool_name: str, payload: dict[str, Any]) -> tuple[str, str
 def summarise_tool_payload(tool_name: str, payload: dict[str, Any]) -> str:
     status = payload.get("status", "unknown")
     if status != "ok":
-        return f"{tool_name} unavailable ({payload.get('reason', status)})"
+        reason = str(payload.get("reason", status))
+        stderr = str(payload.get("stderr_tail") or payload.get("stderr") or "").strip()
+        stdout = str(payload.get("stdout_tail") or payload.get("stdout") or "").strip()
+        diag = stderr or stdout
+        if diag and tool_name == "run_training_benchmark":
+            return f"{tool_name} unavailable ({reason}: {diag[-300:]})"
+        return f"{tool_name} unavailable ({reason})"
     if tool_name == "collect_gpu_telemetry":
         return (
             f"GPU {payload.get('gpu', 'unknown')} at "

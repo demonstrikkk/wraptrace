@@ -1,0 +1,4 @@
+# file: C:\coding\wraptrace\app\models\sie_fixture.py
+# hypothesis_version: 6.145.1
+
+[-1.0, 0.0, 1.0, 256, '*.json', ',', '/', ':', 'FixtureSIE', '[a-z0-9_]+', '__', 'big', 'cosine', 'fixture', 'hashing_vector', 'id', 'instruction', 'item_id', 'items', 'labels', 'local-regex', 'mode', 'model', 'model_slug', 'models', 'ok', 'output_schema', 'provider', 'rank', 'request_key', 'response', 'score', 'sie.extract', 'text', 'utf-8']

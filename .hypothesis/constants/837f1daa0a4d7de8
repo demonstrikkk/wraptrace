@@ -1,0 +1,4 @@
+# file: C:\coding\wraptrace\app\memory\secrets.py
+# hypothesis_version: 6.145.1
+
+['CREDENTIAL_KINDS', '[\\d.]+', 'api_key', 'aws_access_key', 'bearer_token', 'github_token', 'huggingface_token', 'kind', 'private_key', 'secret_assignment', 'secret_kinds', 'secret_kinds_in', 'value']

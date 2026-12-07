@@ -1,0 +1,4 @@
+# file: C:\coding\wraptrace\app\context\builder.py
+# hypothesis_version: 6.145.1
+
+['ContextItem', 'assemble', 'estimate_tokens', 'memory', 'render_item', 'repo', 'request']

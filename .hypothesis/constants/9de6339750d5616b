@@ -1,0 +1,4 @@
+# file: C:\coding\wraptrace\app\tools\redaction.py
+# hypothesis_version: 6.145.1
+
+['KEEP_TOKENS', 'RedactionOutcome', '[REDACTED_API_KEY]', '[REDACTED_AWS_KEY]', '[REDACTED_EMAIL]', '[REDACTED_GH_TOKEN]', '[REDACTED_HF_TOKEN]', '[REDACTED_HOME]', '[REDACTED_IP]', '\\b[0-9a-f]{40}\\b', 'api_key', 'aws_access_key', 'bearer_token', 'email', 'github_token', 'hex_secret', 'home_path', 'huggingface_token', 'ipv4', 'items_redacted', 'kind', 'private_key', 'redact_text', 'redacted_spans', 'replacement', 'text']

@@ -1,0 +1,4 @@
+# file: C:\coding\wraptrace\app\api\routes\runs.py
+# hypothesis_version: 6.145.1
+
+[0.25, 202, 15000, '/api', '/investigations', '/runs', '/runs/{run_id}', '/runs/{run_id}/chat', 'approved', 'approver', 'cancelled', 'comment', 'data', 'done', 'edited_plan', 'edits', 'event', 'evidence', 'hello', 'messages', 'progress', 'run_id', 'runs', 'seq', 'status', 'total']

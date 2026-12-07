@@ -1,0 +1,4 @@
+# file: C:\coding\wraptrace\app\api\routes\settings.py
+# hypothesis_version: 6.145.1
+
+[422, '/api', '/settings', 'EDITABLE_SETTINGS', 'boolean', 'budget_elapsed_s', 'budget_llm_calls', 'budget_sub_agents', 'budget_tool_calls', 'field', 'manager', 'message', 'parallel_cap', 'ranges', 'router', 'run_service', 'settings', 'type', 'valid_range']

@@ -1,0 +1,4 @@
+# file: C:\coding\wraptrace\app\graph\artifacts.py
+# hypothesis_version: 6.145.1
+
+['ArtifactEmitter', 'ArtifactStatus', 'PROVENANCES', 'Provenance', 'RunContext', 'SCHEMA_VERSIONS', 'STATUSES', 'TERMINAL', '[REDACTED]', 'actions', 'approval', 'artifact', 'artifact_id', 'benchmark', 'candidate_key', 'code_diff', 'complete', 'endpoint', 'error', 'execution', 'failed', 'finding', 'fixture', 'get_secret_value', 'gpu_telemetry', 'id', 'live', 'mixed', 'owner_call_id', 'payload', 'pending', 'provenance', 'redact', 'redact_payload', 'related_event_ids', 'revision', 'run_id', 'schema_version', 'status', 'streaming', 'type', 'unknown', 'utf-8', 'verification_summary']

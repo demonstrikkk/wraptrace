@@ -1,0 +1,4 @@
+# file: C:\coding\wraptrace\app\nodes\apply.py
+# hypothesis_version: 6.145.1
+
+['HEAD', 'applied_patch_ref', 'apply_patch', 'attempts', 'candidate_patch', 'candidate_sha256', 'checking', 'copy_kind', 'current_node', 'details', 'diff', 'diff_ref', 'error', 'errors', 'files', 'mode', 'no diff to apply', 'node', 'patch.applied', 'patch.diff', 'patch_validation', 'promote_patch', 'reason', 'rejected', 'repair_attempt', 'repo_root', 'repo_snapshot', 'repository', 'run_status', 'source', 'state', 'status', 'target_sha', 'validation', 'verifying', 'worktree', 'worktree_id', 'worktrees']

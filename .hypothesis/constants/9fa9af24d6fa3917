@@ -1,0 +1,4 @@
+# file: C:\coding\wraptrace\app\nodes\recommend.py
+# hypothesis_version: 6.145.1
+
+['CONSENSUS', 'HUMAN_REVIEW', 'NEEDS_HUMAN', 'PROPOSE_PATCH', 'QUALIFIED_CONSENSUS', 'RECOMMEND_ONLY', 'STOP', 'UNRESOLVED', 'affected_files', 'agreed_diagnosis', 'code_context', 'consensus unresolved', 'consensus_plan', 'current_node', 'dissent', 'evidence_ids', 'expected_benefit', 'files', 'finding', 'human_review', 'needs_human', 'next_action', 'patch_justified', 'recommend', 'recommendations', 'repair_decision', 'risks', 'run_status', 'specialist_decision', 'status']

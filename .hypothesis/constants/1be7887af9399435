@@ -1,0 +1,4 @@
+# file: C:\coding\wraptrace\app\memory\projects.py
+# hypothesis_version: 6.145.1
+
+['-', 'ACTIVE_PROJECT_KEY', 'ActiveProject', 'NO_PROJECT_NOTICE', 'ProjectRegistry', '[^a-z0-9_-]+', 'active_project', 'created_at', 'derive_project_id', 'explicit', 'id', 'last_seen_at', 'name', 'none', 'notice', 'project_id', 'root', 'selected', 'source', 'utf-8', 'valid_project_id', 'workspace']

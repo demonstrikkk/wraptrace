@@ -1,0 +1,4 @@
+# file: C:\coding\wraptrace\app\nodes\debate\turns.py
+# hypothesis_version: 6.145.1
+
+[0.0, 1.0, 'ACCEPT', 'CONSENSUS', 'ConsensusTurn', 'CritiqueDraft', 'CrossCritiqueTurn', 'DISPUTES', 'EXPERIMENT', 'FORGE_TOOL', 'HUMAN_REVIEW', 'HypothesisDraft', 'PARTIAL', 'PROPOSE_PATCH', 'PatchTurn', 'QUALIFIED_CONSENSUS', 'RECOMMEND', 'REJECT', 'ResponseDraft', 'STOP', 'SUPPORTS', 'SpecialistTurn', 'UNDECIDED', 'UNRESOLVED', 'before', 'critique_of_others', 'dissent', 'experiment_overrides', 'hypotheses', 'missing_evidence', 'next_action', 'observations', 'proposed_experiments', 'requested_evidence', 'response', 'responses', 'revised_hypotheses', 'stance', 'status']

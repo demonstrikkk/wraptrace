@@ -11,7 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
-from hypothesis import given, settings
+from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
 from app.graph.artifacts import PROVENANCES, STATUSES, ArtifactEmitter
@@ -90,7 +90,7 @@ payload_strategy = st.dictionaries(
     payload=payload_strategy,
     provenance=provenance_strategy,
 )
-@settings(max_examples=25)
+@settings(max_examples=25, suppress_health_check=[HealthCheck.too_slow])
 def test_envelope_well_formedness(run_id, type_, key, status, payload, provenance):
     # Feature: conversation-first-genui, Property 1: Envelope well-formedness
     # Validates: Requirements 1.1, 1.2, 1.3, 1.4

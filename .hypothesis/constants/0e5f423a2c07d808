@@ -1,0 +1,4 @@
+# file: C:\coding\wraptrace\app\graph\context.py
+# hypothesis_version: 6.145.1
+
+[0.0, 'ArtifactEmitter', '_artifact_emitter', 'active_project', 'agent_aggregate', 'agents', 'close', 'elapsed_s', 'hypotheses', 'limits', 'mcp', 'memory', 'memory_available', 'memory_included_ids', 'memory_influence', 'memory_retrieved_ids', 'memory_written_ids', 'message', 'node', 'plan', 'plan_revisions', 'remaining', 'run_id', 'run_type', 'seq', 'sie', 'ts', 'used']

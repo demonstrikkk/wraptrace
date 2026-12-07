@@ -1,0 +1,4 @@
+# file: C:\coding\wraptrace\app\evidence\hypothesis_ledger.py
+# hypothesis_version: 6.145.1
+
+['FAIL', 'INCONCLUSIVE', 'PASS', 'conditions', 'confirmed', 'content', 'created_at', 'evidence_refs', 'failed', 'id', 'proposed', 'resolved_at', 'run_id', 'source', 'status', 'unresolved', 'value', 'verdict']

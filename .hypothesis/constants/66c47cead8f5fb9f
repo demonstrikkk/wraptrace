@@ -1,0 +1,4 @@
+# file: C:\coding\wraptrace\app\models\llm_live.py
+# hypothesis_version: 6.145.1
+
+[0.0, 'LiveLLMFactory', 'anthropic', 'api_key', 'base_url', 'max_tokens', 'model', 'openai', 'temperature', 'timeout']

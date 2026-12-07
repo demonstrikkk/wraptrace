@@ -1,0 +1,4 @@
+# file: C:\coding\wraptrace\app\nodes\intake.py
+# hypothesis_version: 6.145.1
+
+['*', '*.py', '.git', '.json', '.toml', '.yaml', '.yml', '/', '\\', 'branch', 'change_map', 'checked_scripts', 'commit_count', 'config_files', 'current_node', 'detached', 'errors', 'exists', 'failed', 'filesystem+git', 'git_error', 'head', 'incident_text', 'input accepted', 'input_validation', 'intake', 'investigating', 'ok', 'python_files', 'repo.metadata', 'repo_index', 'repo_metadata', 'repo_root', 'repository', 'root', 'run_status', 'runs', 'source', 'warnings']

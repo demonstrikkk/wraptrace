@@ -1,0 +1,4 @@
+# file: C:\coding\wraptrace\app\config\settings.py
+# hypothesis_version: 6.145.1
+
+[1e-05, 0.02, 0.05, 1.0, 2.0, 5.0, 30.0, 60.0, 120.0, 180.0, 900.0, 3600.0, 100, 200, 500, 1000, 1800, 2000, 16384, 200000, 1000000, 2000000, 4000000, 50000000, '.env', 'after', 'allowed_repo_roots', 'anthropic', 'artifact_root', 'artifacts', 'code_specialist', 'db_path', 'fixture', 'fixture_root', 'fixtures', 'ge', 'gliner2-large-v1', 'gt', 'historical_log_dir', 'history', 'history_index_path', 'ignore', 'incidents.sqlite3', 'le', 'live', 'llm', 'lt', 'memory', 'memory.sqlite3', 'memory_db_path', 'openai', 'pii-redact', 'profile_db_path', 'profiles.sqlite3', 'repo', 'repository_root', 'runs', 'sie', 'utf-8', 'warptrace.sqlite3']

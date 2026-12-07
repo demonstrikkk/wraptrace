@@ -1,0 +1,4 @@
+# file: C:\coding\wraptrace\app\sie_requests.py
+# hypothesis_version: 6.145.1
+
+['CONFIGURATION_ERROR', 'ENTITY_LABELS', 'GPU_MEMORY_OOM', 'GROUP_LABELS', 'INCIDENT_LABELS', 'TRAINING_INSTABILITY', 'UNKNOWN', 'component', 'config_key', 'expected_value', 'extraction_request', 'failure_mode', 'group_id', 'id', 'instruction', 'items', 'labels', 'metric', 'model', 'observed_value', 'sample', 'symptom', 'text', 'timeframe', 'value']

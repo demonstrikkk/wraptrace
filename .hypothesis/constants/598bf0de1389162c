@@ -1,0 +1,4 @@
+# file: C:\coding\wraptrace\app\mcp\access.py
+# hypothesis_version: 6.145.1
+
+[1000.0, '1', 'COMSPEC', 'MCPTool', 'MCPToolAccess', 'MCPToolError', 'PATH', 'PATHEXT', 'PYTHONIOENCODING', 'PYTHONUTF8', 'SYSTEMROOT', 'WINDIR', 'boolean', 'content', 'error', 'integer', 'isError', 'is_error', 'mcp', 'mcp_calls', 'mcp_latency_ms', 'number', 'ok', 'properties', 'reason', 'required', 'status', 'string', 'structuredContent', 'structured_content', 'text', 'type', 'utf-8', 'value']

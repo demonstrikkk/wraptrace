@@ -1,0 +1,4 @@
+# file: C:\coding\wraptrace\app\nodes\diagnostics.py
+# hypothesis_version: 6.145.1
+
+['%', 'C', 'GPU_DIAGNOSTICS', 'MB', 'SOURCE_INSPECTION', 'TRAINING_DIAGNOSTICS', 'W', '_event', 'base_sha', 'branches', 'code_context', 'commits', 'config.yaml', 'configs/train.yaml', 'configs/train.yml', 'content', 'device', 'files', 'gpu', 'gpu_diagnostics', 'gpu_memory_total_mb', 'gpu_memory_used_mb', 'gpu_name', 'gpu_observations', 'gpu_telemetry', 'history', 'inspect_git_history', 'inspected', 'measurements', 'name', 'note', 'ok', 'power_draw_w', 'routing_decision', 'seq', 'source_inspection', 'status', 'summary', 'suspect_commits', 'target_sha', 'temperature_c', 'training_command', 'training_diagnostics', 'unit', 'value']

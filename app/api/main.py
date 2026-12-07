@@ -164,6 +164,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         "/investigations",
         "/investigations/{subpath:path}",
         "/history",
+        "/memory",
         "/patches",
         "/patches/{subpath:path}",
         "/verification",

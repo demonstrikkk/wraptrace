@@ -1,0 +1,4 @@
+# file: C:\coding\wraptrace\app\logs\grouping.py
+# hypothesis_version: 6.145.1
+
+[0.0, 160, 500, 'burst_ids', 'containment', 'count', 'coverage_ratio', 'files', 'first_ts', 'group_count', 'group_id', 'group_lines', 'jaccard', 'last_ts', 'level', 'levels', 'line_count', 'line_numbers', 'max_groups', 'sample', 'shared', 'structural_overlap', 'template', 'template_hash', 'top_groups', 'truncated', 'unique_templates']

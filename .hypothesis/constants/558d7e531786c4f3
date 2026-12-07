@@ -1,0 +1,4 @@
+# file: C:\coding\wraptrace\app\nodes\patch.py
+# hypothesis_version: 6.145.1
+
+[800, 'NEEDS_HUMAN', 'PROPOSE_PATCH', 'RECOMMEND_ONLY', 'additional_kwargs', 'agreed_diagnosis', 'attempts', 'base_sha', 'candidate_id', 'candidate_patch', 'candidate_sha256', 'checks', 'code_context', 'code_diff', 'consensus_plan', 'current_node', 'diff_ref', 'empty', 'error', 'errors', 'existing-files-only', 'files', 'incident_text', 'lifecycle_state', 'next_action', 'no-create', 'no-delete', 'no-rename', 'node', 'patch.diff', 'patch_author', 'patch_proposal', 'patch_rationale', 'patch_validation', 'policy-passed', 'rationale', 'reason', 'reasoning_content', 'rejected', 'repair_decision', 'repo_root', 'repo_snapshot', 'seq', 'state', 'status', 'target_sha']

@@ -1,0 +1,4 @@
+# file: C:\coding\wraptrace\app\runtime.py
+# hypothesis_version: 6.145.1
+
+[100, '"', "'", ',', '--repo-root', '-m', '.cu', '.py', '/', 'RunRequest', '\\', '__end__', '__start__', 'base_sha', 'build_context', 'build_runtime', 'configurable', 'debate_rounds', 'elapsed_s', 'estimated_tokens', 'experiments', 'forged_tools', 'generated_tool_calls', 'incident_id', 'incident_text', 'initial_state', 'investigation', 'llm_calls', 'log_dir', 'log_path', 'manifest.json', 'mcp', 'mcp_calls', 'memory', 'memory_influence', 'orchestrator', 'project_id', 'recursion_limit', 'repo_root', 'run_config', 'run_id', 'specialist_calls', 'sub_agents', 'target_sha', 'text', 'thread_id', 'tool_calls', 'tools_mode', 'training_command', 'warning']

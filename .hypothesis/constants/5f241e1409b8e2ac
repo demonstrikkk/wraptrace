@@ -1,0 +1,4 @@
+# file: C:\coding\wraptrace\app\nodes\delegate.py
+# hypothesis_version: 6.145.1
+
+[120.0, 2000, 'DEBATE_SPECIALISTS', 'Excerpts:', 'Memory:', '\\{[\\s\\S]*\\}', 'agent', 'agent_aggregate', 'agent_id', 'agent_name', 'agents', 'agreed_diagnosis', 'assigned_agent', 'cancelled', 'capability', 'capability_gap', 'code_specialist', 'completed', 'consensus_plan', 'current_node', 'delegate_specialists', 'depth', 'description', 'error', 'evidence_id', 'evidence_refs', 'failed', 'findings', 'finished', 'gpu_specialist', 'id', 'incident_text', 'llm_calls', 'memory_candidates', 'ml_specialist', 'no findings', 'none', 'ok', 'orchestrator', 'plan', 'run_sub_agent', 'status', 'step_id', 'steps', 'subprocess_timeout_s', 'timed out', 'timeout', 'useful']

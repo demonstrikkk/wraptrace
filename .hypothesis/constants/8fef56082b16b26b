@@ -1,0 +1,4 @@
+# file: C:\coding\wraptrace\app\graph\cancellation.py
+# hypothesis_version: 6.145.1
+
+[0.0, 10.0, 'RunCancellation', 'RunCancelled', 'TERMINATE_TIMEOUT_S', 'cancel', 'pid', 'poll']

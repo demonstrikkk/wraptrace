@@ -1,0 +1,4 @@
+# file: C:\coding\wraptrace\conftest.py
+# hypothesis_version: 6.145.1
+
+['artifacts', 'claude-sonnet-4-5', 'fixture', 'fixtures', 'repo', 'sk-dummy-local', 'sk-sie-dummy-local', 'test.sqlite3']

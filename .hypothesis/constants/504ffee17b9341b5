@@ -1,0 +1,4 @@
+# file: C:\coding\wraptrace\app\evidence\patch_lifecycle.py
+# hypothesis_version: 6.145.1
+
+[' LIMIT ?', 'APPLICATION_FAILED', 'APPLIED_TO_COPY', 'APPROVED', 'AWAITING_APPROVAL', 'BEGIN IMMEDIATE', 'CANDIDATE_CREATED', 'FAILED', 'NOT_APPLICABLE', 'PENDING', 'PROMOTED', 'PROMOTING', 'PROMOTION_FAILED', 'PatchLifecycleError', 'PatchLifecycleState', 'PatchLifecycleStore', 'REJECTED', 'VERIFICATION_', 'VERIFICATION_FAILED', 'VERIFICATION_PASSED', 'VERIFYING', '[]', 'approval_status', 'at', 'candidate_id', 'candidate_sha256', 'created_at', 'details', 'details_json', 'from', 'history', 'history_json', 'promotion_status', 'reason', 'run_id', 'seconds', 'state', 'status', 'to', 'updated_at', 'verification_status', '{}']

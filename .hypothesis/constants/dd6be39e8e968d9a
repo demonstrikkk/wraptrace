@@ -1,0 +1,4 @@
+# file: C:\coding\wraptrace\app\orchestration\registry.py
+# hypothesis_version: 6.145.1
+
+[', ', 'AgentDescriptor', 'CapabilityRegistry', 'ORCHESTRATOR_AGENT', 'OrchestratorRegistry', 'benchmark', 'can_delegate', 'capabilities', 'change_history', 'code', 'code_search', 'code_specialist', 'cuda', 'cuda_analyst', 'cuda_kernel', 'data_pipeline', 'dataloader', 'detect_nan_inf', 'diff', 'get_git_diff', 'git_history', 'gpu', 'gpu_specialist', 'gpu_telemetry', 'input_pipeline', 'inspect_git_history', 'latency', 'ml', 'ml_specialist', 'name', 'none', 'nsight', 'numerics', 'orchestrator', 'performance', 'performance_analyst', 'permitted_tools', 'profiling', 'repository', 'repository_analysis', 'repository_analyst', 'run_nsight_profiling', 'throughput', 'training_metrics', 'validation']

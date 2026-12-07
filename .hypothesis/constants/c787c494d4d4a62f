@@ -1,0 +1,4 @@
+# file: C:\coding\wraptrace\app\tools\registry.py
+# hypothesis_version: 6.145.1
+
+['agents', 'artifact_path', 'builtin', 'description', 'generated', 'group', 'name', 'origin', 'other', 'permission_level', 'runs', 'source', 'source_sha256', 'toolforge']

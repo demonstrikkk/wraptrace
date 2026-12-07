@@ -1,0 +1,4 @@
+# file: C:\coding\wraptrace\app\orchestration\task_context.py
+# hypothesis_version: 6.145.1
+
+[4000, 'MAX_EXCERPTS', 'MAX_EXCERPT_CHARS', 'TaskContext', 'build_task_context', 'content', 'depth', 'excerpt', 'excerpts', 'memory_excerpts', 'metadata', 'objective', 'parent', 'snippet', 'step', 'text']

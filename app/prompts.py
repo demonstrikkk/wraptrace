@@ -566,8 +566,10 @@ PATCH_AUTHOR_SYSTEM = """You are a senior engineer writing the smallest possible
 Hard constraints:
 - Modify existing files only. Never create, delete or rename a file.
 - Stay inside the repository. Paths are repository-relative.
-- Change as few lines as possible (prefer <= 25 changed lines). No refactors,
-  no formatting churn, no new dependencies, no new abstractions.
+- Change as few lines as possible (prefer <= 25 changed lines for Python/config fixes;
+  for CUDA .cu files missing a host main() or requiring kernel optimizations, make
+  the minimal complete changes needed). No unrelated refactors, formatting churn,
+  or new external dependencies.
 - The patch must apply cleanly to the file shown in CURRENT FILE CONTENT.
 - When consensus selected PROPOSE_PATCH, write a valid unified diff optimizing
   the confirmed bottleneck so the isolated verification harness can compile,
@@ -584,6 +586,17 @@ Return one JSON object:
   "rationale": "one paragraph tying each hunk to an observation"
 }
 """
+
+
+def _has_cuda_target(state: Mapping[str, Any]) -> bool:
+    files = (state.get("code_context") or {}).get("files") or {}
+    if any(str(path).lower().endswith((".cu", ".cuh")) for path in files):
+        return True
+    cmd = str(state.get("training_command") or "").strip().lower()
+    if ".cu" in cmd:
+        return True
+    scripts = state.get("existing_script_paths") or []
+    return any(str(path).lower().endswith((".cu", ".cuh")) for path in scripts)
 
 
 def patch_user(
@@ -608,6 +621,24 @@ def patch_user(
         "CURRENT FILE CONTENT (repository-relative)",
         json.dumps(state.get("code_context", {}).get("files", {}), indent=2, default=str),
     ]
+    if _has_cuda_target(state):
+        sections += [
+            "",
+            "CUDA VERIFICATION HARNESS CONTRACT",
+            (
+                "When adding or modifying a standalone host main() harness in a .cu file for "
+                "isolated verification, main() MUST:\n"
+                "1. Run a deterministic CPU reference check over the GPU output and verify "
+                "every element is finite and within numerical tolerance.\n"
+                "2. Print 'Results are CORRECT' on pass (or 'Results are incorrect' and return "
+                "non-zero on mismatch).\n"
+                "3. Measure kernel runtime with cudaEvent_t (after warmup) and print "
+                "'GPU average time: <value> milliseconds' (and 'CPU average time: <value> milliseconds' "
+                "when timing the CPU check).\n"
+                "Do not leave main() silent or print only checksums; the verifier parses those exact "
+                "correctness and timing markers."
+            ),
+        ]
     retry = state.get("retry_context")
     if retry:
         sections += [

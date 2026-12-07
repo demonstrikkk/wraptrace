@@ -1,0 +1,4 @@
+# file: C:\coding\wraptrace\app\models\choices.py
+# hypothesis_version: 6.145.1
+
+['ACCEPT', 'ACCEPTED', 'AGREE', 'DISAGREE', 'DISPUTE', 'DISPUTES', 'NEUTRAL', 'PARTIAL', 'PARTIALLY_ACCEPT', 'PARTIAL_ACCEPT', 'REJECT', 'REJECTED', 'RESPONSE_ALIASES', 'STANCE_ALIASES', 'SUPPORT', 'SUPPORTS', 'UNCERTAIN', 'UNDECIDED', '[\\s\\-]+', '_', 'normalized_choice']

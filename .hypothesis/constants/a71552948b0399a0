@@ -1,0 +1,4 @@
+# file: C:\coding\wraptrace\app\orchestration\__init__.py
+# hypothesis_version: 6.145.1
+
+['AgentDescriptor', 'CapabilityRegistry', 'ORCHESTRATOR_AGENT', 'OrchestrationError', 'OrchestratorAdapter', 'OrchestratorBundle', 'OrchestratorRegistry']

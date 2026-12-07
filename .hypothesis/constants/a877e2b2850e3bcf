@@ -1,0 +1,4 @@
+# file: C:\coding\wraptrace\app\tools\training_tools.py
+# hypothesis_version: 6.145.1
+
+['ML_AGENT', '_summarise', 'bad_grad_steps', 'bad_loss_steps', 'config', 'dataloader_wait_ms', 'detect_nan_inf', 'gpu_memory_peak_mb', 'grad_norm', 'grad_norm_max', 'latest', 'loss', 'loss_decreasing', 'loss_delta', 'loss_end', 'loss_start', 'median_step_time_ms', 'metrics.json', 'ml_specialist', 'nan_or_inf', 'ok', 'reason', 'run_id', 'runs', 'samples_per_second', 'source', 'status', 'steps', 'summary', 'training', 'unavailable', 'utf-8', 'val_accuracy', 'val_loss']

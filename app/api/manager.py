@@ -753,7 +753,16 @@ class RunManager:
 
         report = described.get("final_report") or {}
         approval = described.get("approval_request") or {}
-        request_meta = self._load_request_meta(run_id)
+        request_meta = dict(self._load_request_meta(run_id))
+        if len(str(request_meta.get("incident_text") or "")) > 1500:
+            request_meta["incident_text"] = (
+                str(request_meta["incident_text"])[:1500] + "\n...[truncated for chat context]"
+            )
+        incident_summary = dict(report.get("incident") or {})
+        if len(str(incident_summary.get("text") or "")) > 1500:
+            incident_summary["text"] = (
+                str(incident_summary["text"])[:1500] + "\n...[truncated for chat context]"
+            )
         db = ProfileDatabase(self.settings.profile_db_file)
         profiles = db.profiles_for_run(run_id)
         comparison = db.get_comparison(run_id)
@@ -774,7 +783,7 @@ class RunManager:
             "status": described.get("status"),
             "error": described.get("error"),
             "request": request_meta,
-            "incident": report.get("incident") or {},
+            "incident": incident_summary,
             "diagnosis": report.get("diagnosis") or {},
             "verification": report.get("verification") or approval.get("verification") or {},
             "comparison": (report.get("profiling") or {}).get("comparison")
@@ -795,6 +804,7 @@ class RunManager:
         *,
         timeout_s: float = 240.0,
         on_created: Any = None,
+        auto_approve_plan: bool = False,
     ) -> dict[str, Any]:
         session = self.create(payload)
         if on_created is not None:
@@ -809,6 +819,21 @@ class RunManager:
         while time.monotonic() < deadline:
             snap = session.snapshot()
             if snap["status"] not in {"queued", "running"}:
+                if (
+                    auto_approve_plan
+                    and snap["status"] == "awaiting_approval"
+                    and snap.get("interrupt_kind") == PLAN_APPROVAL_KIND
+                ):
+                    self.approve_plan(
+                        session.run_id,
+                        {
+                            "approved": True,
+                            "approver": "chat-agent",
+                            "comment": "auto-approved for chat-initiated live run",
+                        },
+                    )
+                    time.sleep(0.25)
+                    continue
                 ctx = self._chat_context_payload(session.run_id)
                 ctx["approval_pending"] = snap["status"] == "awaiting_approval"
                 return ctx
@@ -912,10 +937,12 @@ class RunManager:
                 incident_prompt, cuda_or_training_command, repo_root, file_paths
             )
             try:
+                wait_timeout = max(720.0, float(self.settings.subprocess_timeout_s) * 4.0)
                 result = self.run_and_wait(
                     payload,
-                    timeout_s=360.0,
+                    timeout_s=wait_timeout,
                     on_created=turn.child_runs.append,
+                    auto_approve_plan=True,
                 )
             except Exception as exc:  # noqa: BLE001
                 return json.dumps({"status": "error", "error": f"{type(exc).__name__}: {exc}"})

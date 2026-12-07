@@ -368,3 +368,69 @@ def test_complete_truncated_reply_stitches_length_continuations() -> None:
     assert "// FIX" in stitched
     assert "CUDA_CHECK(cudaMalloc((void**)&d_out, 16));" in stitched
     assert stitched.endswith("```")
+
+
+def test_benchmark_stderr_propagation_and_auto_approve_plan_in_run_and_wait(
+    settings_factory, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from types import SimpleNamespace
+
+    from app.api.manager import PLAN_APPROVAL_KIND, RunManager
+    from app.nodes.common import summarise_tool_payload
+
+    summary = summarise_tool_payload(
+        "run_training_benchmark",
+        {
+            "status": "failed",
+            "reason": "nvcc did not produce an executable",
+            "stderr_tail": "LINK : fatal error LNK1561: entry point must be defined",
+        },
+    )
+    assert "LNK1561: entry point must be defined" in summary
+
+    repo, _, _ = make_fixture_repo(tmp_path / "repo")
+    settings = settings_factory(
+        repository_root=repo,
+        artifact_root=tmp_path / "artifacts",
+        fixture_root=FIXTURES,
+        db_path=tmp_path / "artifacts" / "api.sqlite3",
+    )
+    mgr = RunManager(settings)
+    calls = {"plan_approvals": 0}
+    snaps = [
+        {"status": "awaiting_approval", "interrupt_kind": PLAN_APPROVAL_KIND},
+        {"status": "completed", "interrupt_kind": None},
+    ]
+    fake_session = SimpleNamespace(
+        run_id="WT-AUTO-PLAN",
+        snapshot=lambda: snaps.pop(0),
+    )
+    monkeypatch.setattr(mgr, "create", lambda payload: fake_session)
+    monkeypatch.setattr(mgr, "start", lambda s: None)
+
+    def _approve_plan(run_id: str, decision: dict[str, object]) -> object:
+        calls["plan_approvals"] += 1
+        assert run_id == "WT-AUTO-PLAN"
+        assert decision["approved"] is True
+        return fake_session
+
+    monkeypatch.setattr(mgr, "approve_plan", _approve_plan)
+    monkeypatch.setattr(
+        mgr, "_chat_context_payload", lambda run_id: {"run_id": run_id, "status": "completed"}
+    )
+
+    res = mgr.run_and_wait({"text": "optimize"}, auto_approve_plan=True)
+    assert calls["plan_approvals"] == 1
+    assert res["run_id"] == "WT-AUTO-PLAN"
+    assert res["approval_pending"] is False
+
+    stdout_diag = summarise_tool_payload(
+        "run_training_benchmark",
+        {
+            "status": "failed",
+            "reason": "nvcc did not produce an executable",
+            "stderr_tail": "",
+            "stdout_tail": "main.obj : error LNK2019: unresolved external symbol main",
+        },
+    )
+    assert "LNK2019: unresolved external symbol main" in stdout_diag

@@ -1,0 +1,4 @@
+# file: C:\coding\wraptrace\app\api\routes\patches.py
+# hypothesis_version: 6.145.1
+
+[202, 404, '/api', '/patches', '/patches/{run_id}', '/verifications', 'approved', 'approver', 'comment', 'patches', 'verification']

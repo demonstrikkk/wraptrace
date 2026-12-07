@@ -116,7 +116,8 @@ def apply_patch(state: WarpTraceState, runtime: Runtime[RunContext]) -> dict[str
             "current_node": "apply_patch",
         }
 
-    validation: dict[str, Any] = {"status": "checking", "attempts": [], "repair_attempt": 0}
+    attempt = int(state.get("repair_attempt") or 0)
+    validation: dict[str, Any] = {"status": "checking", "attempts": [], "repair_attempt": attempt}
     try:
         touched, diff = validate_patch(ctx.policy, patch)
     except Exception as exc:  # noqa: BLE001 - policy rejection is data
@@ -148,7 +149,8 @@ def apply_patch(state: WarpTraceState, runtime: Runtime[RunContext]) -> dict[str
 
     diff_ref = ctx.artifacts.write_text(ctx.run_id, "patch.diff", diff)
     diff_path = Path(ctx.artifacts.path_for(diff_ref))
-    worktree = ctx.settings.artifact_root / "worktrees" / ctx.run_id
+    worktree_name = ctx.run_id if attempt == 0 else f"{ctx.run_id}-r{attempt}"
+    worktree = ctx.settings.artifact_root / "worktrees" / worktree_name
     target = state.get("target_sha") or "HEAD"
     try:
         copy_kind = create_isolated_copy(ctx.repo_root, worktree, str(target))

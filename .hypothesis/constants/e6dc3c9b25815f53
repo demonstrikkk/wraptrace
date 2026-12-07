@@ -1,0 +1,4 @@
+# file: C:\coding\wraptrace\app\nodes\plan.py
+# hypothesis_version: 6.145.1
+
+['APPROVED', 'NOT_REQUIRED', 'PLAN_INTERRUPT_KIND', 'REJECTED', 'UNRESOLVED', 'after_plan_gate', 'after_replan', 'after_replan_check', 'agent_aggregate', 'approved', 'change_map', 'complex', 'conflicts', 'consensus_status', 'current_node', 'edited_plan', 'edits', 'extracted_fields', 'final_report', 'incident_metadata', 'incident_text', 'kind', 'llm', 'malformed decision', 'not_required', 'pending', 'plan', 'plan_approval', 'plan_approval_status', 'plan_edits', 'plan_gate', 'plan_revision', 'plan_revisions', 'reason', 'recommend', 'rejected', 'replan', 'replan_check', 'replan_reason', 'request_text', 'revision', 'route_incident', 'run_id', 'run_type', 'simple', 'specialist_selection']

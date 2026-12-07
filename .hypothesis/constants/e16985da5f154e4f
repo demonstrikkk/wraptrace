@@ -1,0 +1,4 @@
+# file: C:\coding\wraptrace\app\services\runs.py
+# hypothesis_version: 6.145.1
+
+['/\\', 'RunConflict', 'RunNotFound', 'RunService', 'active_project', 'approval_decision', 'approval_request', 'entries', 'evidence', 'files', 'final_report', 'incident_id', 'lifecycle', 'limit', 'markdown_artifact', 'memory_id', 'memory_included_ids', 'memory_influence', 'memory_retrieved_ids', 'memory_written_ids', 'offset', 'patch', 'patch_applied', 'patch_proposed', 'patches', 'promotion', 'promotion_status', 'report_status', 'run_id', 'runs', 'state', 'status', 'total', 'utf-8', 'verification', 'verification_status', 'verifications']

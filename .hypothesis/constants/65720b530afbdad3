@@ -1,0 +1,4 @@
+# file: C:\coding\wraptrace\app\logs\extract.py
+# hypothesis_version: 6.145.1
+
+[240, 'ERROR', 'FATAL', 'access denied', 'all-reduce', 'allreduce', 'checkpoint', 'component', 'config', 'configuration', 'connection refused', 'connection reset', 'core dumped', 'cuda', 'cuda error', 'cuda out of memory', 'cuda_error', 'data', 'data loader', 'dataloader', 'deadline exceeded', 'device', 'device-side assert', 'disk', 'distributed', 'entities', 'error', 'extract_group_facts', 'fact', 'failure_mode', 'filesystem', 'gpu', 'gradient', 'inf', 'instruction', 'items', 'label', 'labels', 'local', 'log_event', 'loss', 'memory', 'metric', 'model', 'nan', 'nccl', 'network_error', 'non-finite', 'not finite', 'num_workers', 'oom', 'optimizer', 'out of memory', 'permission denied', 'permission_error', 'process_crash', 'rank', 'segmentation fault', 'severity', 'storage', 'symptom', 'text', 'timed out', 'timeout', 'unknown', 'unreachable', 'value', 'worker', 'yaml']

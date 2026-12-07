@@ -1,0 +1,4 @@
+# file: C:\coding\wraptrace\app\nodes\route.py
+# hypothesis_version: 6.145.1
+
+['HUMAN_REVIEW', 'after_route', 'analyze_logs', 'branches', 'current_node', 'gpu_diagnostics', 'human_review', 'needs_human', 'reason', 'reproduce_incident', 'retrieve_history', 'route_incident', 'routing', 'routing_decision', 'source_inspection', 'specialist_decision', 'training_diagnostics']

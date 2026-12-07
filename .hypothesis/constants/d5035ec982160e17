@@ -1,0 +1,4 @@
+# file: C:\coding\wraptrace\app\api\deps.py
+# hypothesis_version: 6.145.1
+
+['CatalogServiceDep', 'ProfileServiceDep', 'RunServiceDep', 'SettingsDep', 'get_catalog_service', 'get_orchestrators', 'get_profile_service', 'get_run_service']

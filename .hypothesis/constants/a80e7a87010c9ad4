@@ -1,0 +1,4 @@
+# file: C:\coding\wraptrace\app\api\schemas.py
+# hypothesis_version: 6.145.1
+
+[120, 200, 2000, 4000, 20000, 'ApprovalBody', 'ChatBody', 'IncidentBody', 'MemoryCreateBody', 'MemoryUpdateBody', 'PickPathBody', 'ProjectSelectBody', 'engineering', 'failed', 'file', 'fixture', 'folder', 'investigation', 'live', 'observed', 'operator', 'orchestrator', 'project', 'user', 'user_approved', 'verified']

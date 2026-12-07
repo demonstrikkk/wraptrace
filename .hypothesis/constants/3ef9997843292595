@@ -1,0 +1,4 @@
+# file: C:\coding\wraptrace\app\orchestration\delegation.py
+# hypothesis_version: 6.145.1
+
+['DEFAULT_PARALLEL_CAP', 'DelegationError', 'MAX_DELEGATION_DEPTH', 'ParallelCapScheduler', 'SUB_AGENT_BUDGET', 'parallel_cap', 'request_delegation', 'require_orchestrator', 'sub_agents']

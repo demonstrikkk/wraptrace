@@ -1,0 +1,4 @@
+# file: C:\coding\wraptrace\app\planner\heuristic.py
+# hypothesis_version: 6.145.1
+
+[', ', '...', '.c', '.cc', '.cfg', '.cpp', '.cu', '.cuh', '.cxx', '.go', '.h', '.hpp', '.ini', '.java', '.js', '.json', '.py', '.rs', '.sh', '.toml', '.ts', '.yaml', '.yml', 'ORCHESTRATOR', 'analysis', 'analyze', 'build_plan', 'classify', 'code_analysis', 'complex', 'cuda', 'data_pipeline', 'description', 'diagnose', 'diff_steps', 'expected_values', 'general', 'incident_type', 'inspect_code', 'mapped_capabilities', 'message', 'metrics', 'name', 'none', 'numerics', 'observed_values', 'orchestrator', 'other', 'patch', 'performance', 'query', 'question', 'relevant_files', 'report', 'repository_analysis', 'request', 'request_text', 'requires_patch', 'simple', 'specialists', 'summary', 'title', 'unknown', 'user_request', 'verification', 'verify']

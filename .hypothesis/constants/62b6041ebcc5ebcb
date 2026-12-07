@@ -1,0 +1,4 @@
+# file: C:\coding\wraptrace\app\nodes\preprocess.py
+# hypothesis_version: 6.145.1
+
+[40000, 'artifact_path', 'current_node', 'error', 'extraction', 'incident_redactions', 'incident_spans', 'incident_text', 'input.log', 'items_redacted', 'lines', 'log', 'log_path', 'path', 'preprocess_logs', 'provided', 'redacted_spans', 'redaction_summary', 'redactions', 'replace', 'sanitized.log', 'sanitized_log_ref', 'text', 'training-log', 'utf-8']

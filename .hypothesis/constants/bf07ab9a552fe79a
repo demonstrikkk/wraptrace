@@ -1,0 +1,4 @@
+# file: C:\coding\wraptrace\app\graph\guard.py
+# hypothesis_version: 6.145.1
+
+['add_guarded_node', 'cancellation', 'charge_elapsed', 'guarded']

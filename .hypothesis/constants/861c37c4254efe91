@@ -1,0 +1,4 @@
+# file: C:\coding\wraptrace\app\nodes\promote.py
+# hypothesis_version: 6.145.1
+
+['APPROVED', 'INCONCLUSIVE', 'PASS', 'applied_patch_ref', 'approval_request', 'approval_status', 'approved', 'approver', 'artifact_path', 'assertion', 'at', 'blocked_by_fixture', 'candidate_patch', 'candidate_sha256', 'copy_kind', 'current_node', 'decision', 'details', 'diff', 'error', 'errors', 'failed', 'failed_gates', 'files', 'fixture', 'gates', 'git-worktree', 'is_git', 'mandatory', 'mode', 'node', 'passed', 'patch.promoted', 'promote_patch', 'promoted_to_repo', 'promotion.json', 'promotion_backup', 'promotion_result', 'promotion_validation', 'reason', 'repo-promotion', 'repo_snapshot', 'repository', 'seconds', 'skipped', 'source', 'source_mode', 'state', 'status', 'system:auto', 'validation', 'verification_result', 'worktree_id']

@@ -1,0 +1,4 @@
+# file: C:\coding\wraptrace\app\nodes\history.py
+# hypothesis_version: 6.145.1
+
+[0.2, 0.3, 0.5, ', ', 'HISTORICAL_SEARCH', 'branches', 'candidates', 'components', 'config_keys', 'current_node', 'embedding_model', 'error', 'errors', 'extracted_fields', 'extraction', 'fix', 'fix_verified', 'historical matches: ', 'historical_matches', 'history', 'history.match', 'id', 'incident_id', 'incident_text', 'incidents.json', 'legacy-semantic', 'log_group_matches', 'matches', 'method', 'metric', 'metric_comparison', 'metrics', 'node', 'query', 'rank_components', 'rerank_score', 'reranker_model', 'retrieval_scores', 'retrieve_history', 'routing_decision', 'score', 'semantic', 'similarity', 'structural', 'structural_overlap', 'symptoms', 'text', 'title', 'utf-8', 'verified_fixes', 'weights']

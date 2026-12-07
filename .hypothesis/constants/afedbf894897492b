@@ -1,0 +1,4 @@
+# file: C:\coding\wraptrace\app\planner\models.py
+# hypothesis_version: 6.145.1
+
+['Plan', 'PlanRevision', 'PlanStep', 'assigned_agent', 'capability', 'description', 'id', 'orchestrator', 'previous_plan', 'reason', 'requires_patch', 'revised_at', 'specialist_count', 'steps']

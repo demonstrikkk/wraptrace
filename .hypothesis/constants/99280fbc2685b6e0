@@ -1,0 +1,4 @@
+# file: C:\coding\wraptrace\app\tools\git_tools.py
+# hypothesis_version: 6.145.1
+
+[100, 12000, 'analysis', 'args', 'author', 'base_sha', 'classes', 'code_specialist', 'commits', 'content', 'date', 'diff', 'diff --git', 'files_changed', 'functions', 'get_git_diff', 'head', 'imports', 'inspect_git_history', 'invalid_revision', 'line', 'lines', 'name', 'not_a_git_repo', 'ok', 'parse_error', 'path', 'reason', 'replace', 'repo', 'repository', 'sha', 'sha256', 'status', 'summary', 'target_sha', 'truncated', 'unavailable', 'utf-8']

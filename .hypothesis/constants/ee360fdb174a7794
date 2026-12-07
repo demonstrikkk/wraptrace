@@ -1,0 +1,4 @@
+# file: C:\coding\wraptrace\app\logs\normalize.py
+# hypothesis_version: 6.145.1
+
+[500, '<EMAIL>', '<HEX>', '<IP>', '<NUM>', '<PATH>', '<STR>', '<TS>', '<URL>', '<UUID>', 'MAX_TEMPLATE_CHARS', '\\b0x[0-9a-fA-F]+\\b', '\\s+', 'group_id_for', 'normalize_message', 'template_hash', 'utf-8']

@@ -1,0 +1,4 @@
+# file: C:\coding\wraptrace\app\orchestration\lifecycle.py
+# hypothesis_version: 6.145.1
+
+['AgentLifecycleRecord', 'LifecycleStatus', 'agent_id', 'agent_name', 'cancelled', 'change', 'depth', 'discoveries', 'discovery', 'end_reason', 'failed', 'finished', 'objective', 'running', 'spawned', 'spawned_by', 'spawned_reason', 'status', 'tools', 'usefulness']

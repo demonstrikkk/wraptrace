@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import shutil
 import subprocess
 from datetime import UTC, datetime
@@ -173,6 +174,17 @@ def _isolated_copy_ignore(directory: str, names: list[str]) -> set[str]:
     return ignored
 
 
+def _force_rmtree(path: Path) -> None:
+    def _onexc(func: Any, target: str, _exc: BaseException) -> None:
+        try:
+            os.chmod(target, 0o700)
+            func(target)
+        except OSError:
+            pass
+
+    shutil.rmtree(path, onexc=_onexc)
+
+
 def create_isolated_copy(
     repo_root: Path,
     worktree: Path,
@@ -184,11 +196,13 @@ def create_isolated_copy(
             repo_root,
         )
         if worktree.exists():
-            shutil.rmtree(worktree, ignore_errors=True)
+            _force_rmtree(worktree)
         elif removed.returncode != 0:
             raise PatchOperationError(
                 f"could not remove stale worktree: {removed.stderr.strip()[:600]}"
             )
+        if worktree.exists():
+            raise PatchOperationError(f"could not clear existing isolated copy: {worktree}")
 
     worktree.parent.mkdir(parents=True, exist_ok=True)
     is_git = _is_git_repo_root(repo_root)

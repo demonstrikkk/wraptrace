@@ -1,0 +1,4 @@
+# file: C:\coding\wraptrace\app\services\catalog.py
+# hypothesis_version: 6.145.1
+
+['*.json', 'CatalogService', 'agents', 'artifact_path', 'available', 'builtin', 'catalog', 'description', 'entrypoints', 'final_report', 'fixture', 'generatedAt', 'generated_at', 'group', 'history', 'incident', 'incident_id', 'incident_text', 'incident_type', 'incidents', 'incidents.json', 'mcp_configured', 'name', 'note', 'orchestrators', 'origin', 'other', 'permissionLevel', 'permission_level', 'report_status', 'run', 'run_id', 'run_mode', 'runtime', 'severity', 'source', 'source_sha256', 'status', 'text', 'title', 'toolforge', 'tools', 'total', 'type', 'utf-8', 'verdict']

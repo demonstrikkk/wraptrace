@@ -1,0 +1,4 @@
+# file: C:\coding\wraptrace\app\logs\models.py
+# hypothesis_version: 6.145.1
+
+['FetchError', 'FetchResult', 'GroupExtraction', 'INFO', 'LogBurst', 'LogFileRecord', 'LogGroup', 'LogLine', 'current', 'ignore', 'local']

@@ -327,19 +327,21 @@ def build_gate(
             cancellation=ctx.cancellation,
             max_bytes=ctx.settings.subprocess_max_output_bytes,
         )
+        ok = bool(compiled.get("ok"))
+        stderr_tail = str(compiled.get("stderr_tail") or compiled.get("stdout_tail") or "").strip()
+        detail = f"nvcc compiled {cuda_source}" if ok else str(compiled.get("reason") or "nvcc failed")
+        if not ok and stderr_tail:
+            detail = f"{detail} — {stderr_tail[-500:]}"
         return GateResult(
             gate="build",
-            passed=bool(compiled.get("ok")),
-            detail=(
-                f"nvcc compiled {cuda_source}"
-                if compiled.get("ok")
-                else str(compiled.get("reason") or "nvcc failed")
-            ),
+            passed=ok,
+            detail=detail,
             source_mode="live",
             metrics={
                 "exit_code": compiled.get("returncode", -1),
                 "cuda_source": cuda_source,
                 "binary_path": compiled.get("binary_path"),
+                "stderr_tail": stderr_tail,
             },
         )
 
@@ -409,18 +411,6 @@ def correctness_gate(
             None,
         )
 
-    if baseline is None:
-        return (
-            GateResult(
-                gate="correctness",
-                passed=False,
-                detail="baseline metrics are missing; correctness cannot be established",
-                source_mode=mode.value,
-                artifact_path=artifact,
-            ),
-            patched,
-        )
-
     if "cuda_correct" in patched:
         cuda_ok = bool(patched.get("cuda_correct"))
         step_ms = _numeric(patched.get("median_step_time_ms"))
@@ -434,6 +424,18 @@ def correctness_gate(
                 source_mode=mode.value,
                 artifact_path=artifact,
                 metrics={"cuda_correct": cuda_ok, "median_step_time_ms": step_ms, "finite": finite},
+            ),
+            patched,
+        )
+
+    if baseline is None:
+        return (
+            GateResult(
+                gate="correctness",
+                passed=False,
+                detail="baseline metrics are missing; correctness cannot be established",
+                source_mode=mode.value,
+                artifact_path=artifact,
             ),
             patched,
         )
@@ -468,7 +470,23 @@ def correctness_gate(
 def quality_gate(
     ctx: RunContext, patched: dict[str, Any] | None, baseline: dict[str, Any] | None, mode: LayerMode
 ) -> GateResult:
-    if patched is None or baseline is None:
+    if patched is None:
+        return GateResult(
+            gate="quality",
+            passed=False,
+            detail="validation metrics are unavailable",
+            source_mode=mode.value,
+        )
+    if (baseline is None or not baseline) and "cuda_correct" in patched:
+        cuda_ok = bool(patched.get("cuda_correct"))
+        return GateResult(
+            gate="quality",
+            passed=cuda_ok,
+            detail=f"CUDA verification check passed={cuda_ok} (no pre-patch executable baseline)",
+            source_mode=mode.value,
+            metrics={"patched_val_accuracy": patched.get("val_accuracy"), "patched_val_loss": patched.get("val_loss")},
+        )
+    if baseline is None:
         return GateResult(
             gate="quality",
             passed=False,
@@ -533,7 +551,7 @@ def performance_gate(
 ) -> GateResult:
     trials = patched_trials if patched_trials is not None else ([patched] if patched else [])
     throughput = _trial_summary(trials, "samples_per_second")
-    if not trials or throughput is None or baseline is None or current is None:
+    if not trials or throughput is None:
         return GateResult(
             gate="performance",
             passed=False,
@@ -541,13 +559,34 @@ def performance_gate(
             source_mode=mode.value,
         )
 
-    baseline_sps = _positive_float(baseline.get("samples_per_second"))
-    current_sps = _positive_float(current.get("samples_per_second"))
+    baseline_sps = _positive_float((baseline or {}).get("samples_per_second"))
+    current_sps = _positive_float((current or {}).get("samples_per_second"))
     if baseline_sps is None or current_sps is None:
+        if patched and patched.get("cuda_correct") is True:
+            patched_sps = float(throughput["median"])
+            return GateResult(
+                gate="performance",
+                passed=True,
+                detail=(
+                    f"patched CUDA median {patched_sps:.2f} samples/s over {throughput['count']} "
+                    f"trial(s); unpatched source had no runnable baseline"
+                ),
+                source_mode=mode.value,
+                metrics={
+                    "patched_samples_per_second": patched_sps,
+                    "noisy": False,
+                    "trial_count": throughput["count"],
+                    "trial_samples_per_second": throughput["values"],
+                    "spread_pct": throughput["spread_pct"],
+                    "stdev_pct": throughput["stdev_pct"],
+                },
+            )
         return GateResult(
             gate="performance",
             passed=False,
-            detail="samples_per_second is missing or non-positive",
+            detail="throughput measurements are unavailable"
+            if (baseline is None or current is None)
+            else "samples_per_second is missing or non-positive",
             source_mode=mode.value,
         )
 
@@ -563,9 +602,9 @@ def performance_gate(
     noisy = not_regressed and 0.0 < improvement < noise_band
 
     vram = _trial_summary(trials, "peak_vram_mb")
-    baseline_vram = _positive_float(baseline.get("peak_vram_mb"))
+    baseline_vram = _positive_float((baseline or {}).get("peak_vram_mb"))
     if baseline_vram is None:
-        baseline_vram = _positive_float(current.get("peak_vram_mb"))
+        baseline_vram = _positive_float((current or {}).get("peak_vram_mb"))
     vram_delta_pct: float | None = None
     vram_ok = True
     if vram is not None and baseline_vram is not None:

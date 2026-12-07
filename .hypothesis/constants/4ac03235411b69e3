@@ -1,0 +1,4 @@
+# file: C:\coding\wraptrace\app\toolforge\spec.py
+# hypothesis_version: 6.145.1
+
+['.', '; ', 'ExpressionInfo', 'add', 'additionalProperties', 'const', 'div', 'incident_metadata', 'input', 'inspect_expression', 'integer', 'left', 'low', 'mul', 'name', 'number', 'numeric_binding', 'object', 'op', 'properties', 'pure', 'reproduction_result', 'required', 'resolve_binding', 'right', 'specialist_decision', 'sub', 'type', 'value', 'verification_result']

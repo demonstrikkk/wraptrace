@@ -432,15 +432,32 @@ def retry_prepare(state: WarpTraceState, runtime: Runtime[RunContext]) -> dict[s
     failed_gates = [
         gate for gate in result.get("gates", []) if gate.get("mandatory", True) and not gate.get("passed")
     ]
+    instruction = _REPAIR_INSTRUCTIONS.get(
+        category, "Repair the failure without changing unrelated behaviour."
+    )
+    gate_details = " ".join(str(gate.get("detail") or "") for gate in failed_gates).lower()
+    if any(
+        marker in gate_details
+        for marker in (
+            "cuda warm-up failed",
+            "cuda binary produced no output",
+            "no correctness marker",
+            "cuda transcript",
+        )
+    ):
+        instruction = (
+            f"{instruction} Because this is a CUDA target, ensure host main() validates GPU "
+            "outputs against a deterministic reference (checking finiteness and tolerance) and "
+            "prints 'Results are CORRECT' (or 'Results are incorrect' + exit non-zero on failure) "
+            "along with 'GPU average time: <value> milliseconds'."
+        )
     retry_context = {
         "attempt": attempt,
         "failure_category": category,
         "failed_gates": failed_gates,
         "failure_evidence_ids": list(result.get("failure_evidence_ids") or []),
         "previous_patch": state.get("candidate_patch"),
-        "instruction": _REPAIR_INSTRUCTIONS.get(
-            category, "Repair the failure without changing unrelated behaviour."
-        ),
+        "instruction": instruction,
     }
     runtime.context.emit(
         "retry_prepare",

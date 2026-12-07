@@ -1,0 +1,4 @@
+# file: C:\coding\wraptrace\app\chat\store.py
+# hypothesis_version: 6.145.1
+
+['.tmp', 'ARTIFACT_PART', 'OPAQUE_PART', 'SCHEMA_VERSION', 'TEXT_PART', 'TOOL_PART', 'artifact', 'artifactId', 'artifactType', 'artifact_part', 'assistant', 'callId', 'content', 'data', 'error', 'id', 'input-streaming', 'label', 'load', 'message_text', 'messages', 'mode', 'name', 'new_message_id', 'new_part_id', 'normalise', 'normalise_message', 'normalise_part', 'ok', 'opaque', 'opaque_part', 'originalType', 'output', 'output-available', 'parts', 'progressSeqs', 'role', 'runId', 'save', 'schema_version', 'spawnedRunId', 'spawned_run_id', 'state', 'summary', 'text', 'text_part', 'tool', 'tool_part', 'ts', 'type', 'unknown', 'user', 'utf-8']

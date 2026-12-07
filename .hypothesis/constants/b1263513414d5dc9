@@ -1,0 +1,4 @@
+# file: C:\coding\wraptrace\app\nodes\classify.py
+# hypothesis_version: 6.145.1
+
+[0.0, 0.4, 'CONFIGURATION_ERROR', 'CRITICAL', 'GPU_DIAGNOSTICS', 'GPU_MEMORY_OOM', 'HIGH', 'HISTORICAL_SEARCH', 'HUMAN_REVIEW', 'INSPECT_CONFIG_DIFF', 'IncidentType', 'MEDIUM', 'PROFILE_DATA_LOADING', 'ROUTING', 'SOURCE_INSPECTION', 'TRAINING_DIAGNOSTICS', 'TRAINING_INSTABILITY', 'UNKNOWN', 'classification', 'classifications', 'classify_incident', 'components', 'confidence', 'config_keys', 'cuda_fallback', 'current_node', 'error', 'expected_values', 'extracted_fields', 'extraction', 'incident_metadata', 'incident_text', 'incident_type', 'label', 'metrics', 'model', 'observed_values', 'score', 'severity', 'sie.classification', 'sie_error', 'specialist', 'specialist_decision', 'training_command']

@@ -1,0 +1,4 @@
+# file: C:\coding\wraptrace\app\nodes\debate\specialist.py
+# hypothesis_version: 6.145.1
+
+[4000, 'ACCEPT', 'CrossCritiqueTurn', 'PROPOSED', 'REJECT', 'ROLE_ORDER', 'ROLE_TO_AGENT', 'SpecialistTurn', '_llm_type', 'active_role', 'agent', 'agent_id', 'code_specialist', 'critique', 'critique_id', 'critique_responses', 'critiques', 'cross_agent_critique', 'current_node', 'debate_round', 'error', 'errors', 'evidence_ids', 'evidence_refs', 'evidence_weight', 'gpu_specialist', 'grounded', 'hypotheses', 'hypothesis_id', 'llm_calls', 'messages', 'ml_specialist', 'node', 'observations', 'opinions', 'reason', 'recursion_limit', 'response', 'round_number', 'run_critique', 'run_response', 'run_specialist', 'specialist', 'specialist_calls', 'specialist_response', 'stance', 'status', 'target_agent_id', 'target_hypothesis_id', 'tool', 'tool_events', 'unknown', 'unknown_tool']

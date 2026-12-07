@@ -1,0 +1,4 @@
+# file: C:\coding\wraptrace\app\config\providers.py
+# hypothesis_version: 6.145.1
+
+['changeme', 'dummy', 'dummy-', 'fake', 'fake-', 'fixture', 'live', 'llm', 'mixed', 'offline', 'run_mode', 'sie', 'sk-dummy-', 'sk-sie-dummy-', 'sk-sie-test-', 'sk-test-', 'test', 'tools']

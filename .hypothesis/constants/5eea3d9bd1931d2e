@@ -1,0 +1,4 @@
+# file: C:\coding\wraptrace\app\graph\state.py
+# hypothesis_version: 6.145.1
+
+['agent_id', 'critique_id', 'critique_response_id', 'evidence_id', 'hypothesis_id', 'incident_id', 'proposal_id', 'round_number']

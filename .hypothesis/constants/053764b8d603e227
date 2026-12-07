@@ -1,0 +1,4 @@
+# file: C:\coding\wraptrace\app\memory\learning.py
+# hypothesis_version: 6.145.1
+
+['?', '\\s+', '_agent', 'agent_aggregate', 'agent_name', 'budget_exhausted', 'cancellation', 'cancelled', 'category', 'conditions', 'content', 'engineering', 'evidence_refs', 'failed', 'memory write', 'memory_candidates', 'normalize', 'observed', 'orchestrator', 'origin', 'promote', 'provenance', 'results', 'run_id', 'run_ids', 'run_status', 'source', 'status', 'user', 'verification_status', 'verified']

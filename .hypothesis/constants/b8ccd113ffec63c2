@@ -1,0 +1,4 @@
+# file: C:\coding\wraptrace\app\api\routes\chat_stream.py
+# hypothesis_version: 6.145.1
+
+[15000, '/api', 'chat', 'data', 'event', 'router']

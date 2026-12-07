@@ -1,0 +1,4 @@
+# file: C:\coding\wraptrace\app\nodes\reproduce.py
+# hypothesis_version: 6.145.1
+
+[0.95, 1.0, 100, 180, 'ERR_NVGPUCTRPERM', '_event', 'artifact_path', 'assertion', 'baseline', 'baseline-metrics', 'binary_path', 'branches', 'comparison', 'current', 'current_nsight', 'current_profile_id', 'dataloader_wait_ms', 'disabled', 'gpu', 'measurement', 'metrics', 'metrics.json', 'ncu', 'nsys', 'ok', 'phase', 'profile_id', 'reason', 'regression_detected', 'repro.baseline', 'reproduce_incident', 'reproduction_result', 'routing_decision', 'run_id', 'runs', 'samples_per_second', 'source_mode', 'status', 'target_sha', 'throughput_delta_pct', 'throughput_ratio', 'tool', 'training_command', 'unavailable', 'unknown', 'utf-8', 'verification']

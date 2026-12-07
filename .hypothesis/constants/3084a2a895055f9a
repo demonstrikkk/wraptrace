@@ -1,0 +1,4 @@
+# file: C:\coding\wraptrace\app\services\profiles.py
+# hypothesis_version: 6.145.1
+
+['ProfileService', 'approved', 'approver', 'baseline_profile_id', 'comparison', 'comparison_record', 'created_at', 'current', 'disabled', 'enabled', 'generated_at', 'ok', 'patched', 'patched_profile_id', 'phase', 'profile-db', 'profile_id', 'profiles', 'promoted_files', 'promoted_to_repo', 'reason', 'run_id', 'source', 'status', 'unavailable', 'updated_at', 'verdict']

@@ -1,0 +1,4 @@
+# file: C:\coding\wraptrace\app\nodes\debate\parsing.py
+# hypothesis_version: 6.145.1
+
+['OutputParseError', 'empty model output', 'extract_json_object', 'parse_model', 'text', 'type', '{', '}']

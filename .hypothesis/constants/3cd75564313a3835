@@ -1,0 +1,4 @@
+# file: C:\coding\wraptrace\app\memory\models.py
+# hypothesis_version: 6.145.1
+
+[200, 20000, 'CATEGORIES', 'MAX_CONTENT_CHARS', 'MemoryCategory', 'MemoryEntry', 'ScoredMemoryEntry', 'VerificationStatus', 'WRITE_ORIGINS', 'WriteOrigin', 'after', 'engineering', 'failed', 'observed', 'orchestrator', 'project', 'user', 'user_approved', 'verified']

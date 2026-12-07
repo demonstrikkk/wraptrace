@@ -1,0 +1,4 @@
+# file: C:\coding\wraptrace\app\evidence\agent_result.py
+# hypothesis_version: 6.145.1
+
+[':', 'agent_id', 'agent_name', 'capability_gap', 'claim', 'conflicts', 'depth', 'error', 'errors', 'evidence_refs', 'failed_agents', 'finding', 'findings', 'ignore', 'index', 'invalid_results', 'memory_candidates', 'ok', 'results', 'sources', 'status', 'timeout', 'value', 'values']

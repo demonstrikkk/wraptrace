@@ -1,0 +1,4 @@
+# file: C:\coding\wraptrace\app\nodes\debate\aggregate.py
+# hypothesis_version: 6.145.1
+
+['ACCEPT', 'CONTRADICTED', 'DISPUTES', 'SUPPORTED', 'SUPPORT_THRESHOLD', 'UNRESOLVED', 'agent_id', 'aggregate_opinions', 'build_support_table', 'claim', 'confidence', 'contradiction_weight', 'critique_id', 'critique_of_others', 'critique_responses', 'critiques', 'current_node', 'dissent', 'evidence_ids', 'evidence_weight', 'hypotheses', 'hypothesis_id', 'latest_opinions', 'opinions', 'parse_opinion', 'quorum_shortfall', 'reason', 'response', 'round_number', 'stance', 'status', 'support_weight', 'target_hypothesis_id', 'valid_opinion_count']

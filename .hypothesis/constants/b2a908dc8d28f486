@@ -1,0 +1,4 @@
+# file: C:\coding\wraptrace\app\toolforge\sandbox.py
+# hypothesis_version: 6.145.1
+
+[-2000, -800, '-I', '-S', '1', 'COMSPEC', 'PATH', 'PATHEXT', 'PYTHONIOENCODING', 'PYTHONUTF8', 'SYSTEMROOT', 'SandboxReport', 'SandboxRun', 'WINDIR', 'actual', 'actual_inputs', 'case', 'error', 'inputs', 'ok', 'properties', 'run_generated_tool', 'smoke_test', 'stderr', 'synthetic', 'synthetic_inputs', 'utf-8', 'value']

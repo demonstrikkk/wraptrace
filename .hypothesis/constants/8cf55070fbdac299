@@ -1,0 +1,4 @@
+# file: C:\coding\wraptrace\app\orchestration\base.py
+# hypothesis_version: 6.145.1
+
+['OrchestrationError', 'OrchestratorAdapter', 'OrchestratorBundle', 'capabilities', 'description', 'entrypoint', 'id', 'kind', 'name']

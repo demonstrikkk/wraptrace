@@ -1,0 +1,4 @@
+# file: C:\coding\wraptrace\app\verification\subprocess_safety.py
+# hypothesis_version: 6.145.1
+
+[4096, '/F', '/PID', '/T', 'APPDATA', 'BoundedResult', 'BoundedStreamReader', 'COMSPEC', 'CONDA_PREFIX', 'CUDA_', 'HOME', 'LANG', 'LC_ALL', 'LD_LIBRARY_PATH', 'LOCALAPPDATA', 'MKL_', 'NCCL_', 'NUMBER_OF_PROCESSORS', 'NVIDIA_', 'OMP_', 'OS', 'PATH', 'PATHEXT', 'PROGRAMDATA', 'PROGRAMFILES', 'PROGRAMFILES(X86)', 'PROGRAMW6432', 'PYTHON', 'SAFE_ENV_NAMES', 'SAFE_ENV_PREFIXES', 'SYSTEMDRIVE', 'SYSTEMROOT', 'TEMP', 'TMP', 'TMPDIR', 'USERPROFILE', 'VIRTUAL_ENV', 'WINDIR', 'cancelled', 'cap_bytes', 'creationflags', 'error', 'failed', 'kill_process_tree', 'ok', 'redact_captured', 'replace', 'run_bounded', 'safe_subprocess_env', 'start_new_session', 'taskkill', 'timeout', 'utf-8', 'win32']

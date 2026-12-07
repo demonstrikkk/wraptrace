@@ -1,0 +1,4 @@
+# file: C:\coding\wraptrace\app\evidence\ledger.py
+# hypothesis_version: 6.145.1
+
+['-', 'CODE-OBS', 'DEBATE-OBS', 'EV', 'GPU-OBS', 'HIST-OBS', 'LOG-OBS', 'SIE-OBS', 'TOOL-OBS', 'TRAIN-OBS', 'VERIFY', 'assertion', 'debate', 'evidence_id', 'extraction', 'gpu', 'history', 'log', 'measurement', 'repository', 'seconds', 'source', 'specialist', 'tool', 'training', 'verification', '|']

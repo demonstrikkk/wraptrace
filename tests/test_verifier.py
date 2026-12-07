@@ -244,3 +244,86 @@ def test_a_bad_recorded_measurement_is_rejected_not_inconclusive(settings_factor
     assert result.status == "REJECT"
     assert result.blocked_by_fixture is False
     assert result.failed_gates == ["performance"]
+
+
+def test_cuda_self_verified_gates_pass_without_prepatch_baseline(
+    settings_factory, tmp_path: Path
+) -> None:
+    repo, _, _ = make_fixture_repo(tmp_path / "repo")
+    ctx = _context(settings_factory, repo)
+    patched = {
+        "cuda_correct": True,
+        "median_step_time_ms": 1.25,
+        "samples_per_second": 800.0,
+        "val_accuracy": 1.0,
+        "val_loss": 0.0,
+    }
+    pre = (patched, LayerMode.LIVE, "1 CUDA binary trial(s) after 1 warm-up run(s)", None)
+    corr_gate, _ = correctness_gate(ctx, repo, baseline=None, precomputed=pre)
+    assert corr_gate.passed is True
+
+    qual_gate = quality_gate(ctx, patched, baseline=None, mode=LayerMode.LIVE)
+    assert qual_gate.passed is True
+
+    perf_gate = performance_gate(
+        ctx, patched, baseline=None, current={}, mode=LayerMode.LIVE, patched_trials=[patched]
+    )
+    assert perf_gate.passed is True
+
+
+def test_cuda_patch_contract_and_repair_instruction(settings_factory, tmp_path: Path) -> None:
+    from types import SimpleNamespace
+
+    from app.nodes.verify import retry_prepare
+    from app.prompts import patch_user
+
+    cuda_prompt = patch_user(
+        state={
+            "incident_id": "WT-CU-1",
+            "incident_text": "Optimize main.cu",
+            "code_context": {"files": {"main.cu": "__global__ void k() {}"}},
+            "log_summary": {},
+        },
+        consensus={"status": "CONSENSUS", "next_action": "PROPOSE_PATCH", "agreed_diagnosis": "add main"},
+        observations=[],
+    )
+    assert "CUDA VERIFICATION HARNESS CONTRACT" in cuda_prompt
+    assert "Results are CORRECT" in cuda_prompt
+    assert "GPU average time:" in cuda_prompt
+
+    py_prompt = patch_user(
+        state={
+            "incident_id": "WT-PY-1",
+            "incident_text": "Fix train.py",
+            "code_context": {"files": {"train.py": "print('hi')"}},
+            "log_summary": {},
+        },
+        consensus={"status": "CONSENSUS", "next_action": "PROPOSE_PATCH", "agreed_diagnosis": "tune"},
+        observations=[],
+    )
+    assert "CUDA VERIFICATION HARNESS CONTRACT" not in py_prompt
+
+    repo, _, _ = make_fixture_repo(tmp_path / "repo")
+    ctx = _context(settings_factory, repo)
+    retry = retry_prepare(
+        {
+            "repair_attempt": 0,
+            "verification_result": {
+                "failure_category": "CORRECTNESS_FAILURE",
+                "gates": [
+                    {
+                        "gate": "correctness",
+                        "mandatory": True,
+                        "passed": False,
+                        "detail": "CUDA warm-up failed: the CUDA transcript had no correctness marker or timing values",
+                    }
+                ],
+                "failure_evidence_ids": ["VERIFY-003"],
+            },
+            "candidate_patch": {"diff": "--- a/main.cu\n+++ b/main.cu\n"},
+        },
+        SimpleNamespace(context=ctx),
+    )
+    instruction = retry["retry_context"]["instruction"]
+    assert "Results are CORRECT" in instruction
+    assert "GPU average time:" in instruction
